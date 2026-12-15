@@ -1,0 +1,16 @@
+# Product Workflow — keep personal data out of this PUBLIC repository.
+# These are the files the app creates when you choose a data folder.
+# (Best practice: keep your data folder outside this repo entirely.)
+documents/
+output/
+workspace.json
+
+# Downloads from "Export backup" and "Download all as ZIP"
+product-workflow-backup-*.json
+product-workflow-output-*.zip
+*.data.json
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+desktop.ini

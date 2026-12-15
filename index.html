@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!--
+    Content Security Policy.
+    connect-src 'none' blocks fetch/XHR/WebSocket/EventSource/beacons, so the page
+    itself cannot send data anywhere. Everything else is limited to this origin.
+    (frame-ancestors cannot be set from a <meta> tag; GitHub Pages does not allow
+    custom headers, so it is intentionally omitted.)
+  -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; worker-src 'self'; manifest-src 'self'">
+  <meta name="referrer" content="no-referrer">
+  <!-- Stop the browser from looking up linked domains in advance. -->
+  <meta http-equiv="x-dns-prefetch-control" content="off">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#1f3a5f">
+  <title>Product Workflow</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon.svg" alt="" width="24" height="24">
+      <span>Product Workflow</span>
+    </div>
+    <div class="topbar-status">
+      <span id="storage-badge" class="badge">Not connected</span>
+      <span id="save-status" class="save-status" aria-live="polite"></span>
+    </div>
+    <div class="topbar-actions">
+      <button type="button" id="btn-export-backup" class="btn ghost" title="Download every document as one JSON backup file">Export backup</button>
+      <button type="button" id="btn-import-backup" class="btn ghost" title="Restore documents from a JSON backup file">Import backup</button>
+      <button type="button" id="btn-storage" class="btn ghost">Storage…</button>
+    </div>
+  </header>
+
+  <div id="app" class="layout">
+    <aside id="sidebar" class="sidebar" aria-label="Documents"></aside>
+    <main id="editor" class="editor" aria-label="Editor"></main>
+    <section id="preview" class="preview" aria-label="Preview"></section>
+  </div>
+
+  <div id="welcome" class="welcome" hidden></div>
+  <div id="print-root" class="print-root" aria-hidden="true"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="import-input" accept="application/json,.json" hidden>
+  <noscript><p class="noscript">Product Workflow needs JavaScript. It runs entirely in your browser and sends nothing over the network.</p></noscript>
+</body>
+</html>
