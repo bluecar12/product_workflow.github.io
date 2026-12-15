@@ -1,25 +1,21 @@
 // Minimal offline service worker: pre-caches the app shell and serves it cache-first.
 // It only ever requests files from this same site. Bump VERSION when you change any file.
 
-const VERSION = 'pw-v2';
+const VERSION = 'pw-v3';
 const ASSETS = [
   './',
   './index.html',
+  './questionnaire.html',
   './manifest.webmanifest',
   './css/app.css',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './js/app.js',
+  './js/landing.js',
+  './js/questionnaire.js',
+  './js/questions.js',
+  './js/sw-register.js',
   './js/util.js',
-  './js/starter.js',
-  './js/engine/formula.js',
-  './js/engine/model.js',
-  './js/engine/template.js',
-  './js/render/docx.js',
-  './js/render/html.js',
-  './js/render/markdown.js',
-  './js/render/zip.js',
   './js/storage/idb.js',
   './js/storage/stores.js',
 ];
@@ -49,7 +45,9 @@ self.addEventListener('fetch', (event) => {
   // Page loads: serve the cached shell so the app opens offline.
   if (req.mode === 'navigate') {
     event.respondWith(
-      caches.match('./index.html').then((cached) => cached || fetch(req)),
+      caches.match(req, { ignoreSearch: true })
+        .then((cached) => cached || fetch(req))
+        .catch(() => caches.match('./index.html')),
     );
     return;
   }

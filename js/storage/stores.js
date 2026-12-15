@@ -1,68 +1,82 @@
-// Storage adapters. Both expose the same interface:
-//   kind, label, list(), save(doc), remove(id), canWriteOutputs, writeOutput(name, data)
-// Nothing here touches the network.
+// Local storage for questionnaire entries. Nothing here touches the network.
+//   Folder mode  : <your folder>/explorations/<id>.json  (+ a readable <id>.md copy)
+//   Browser mode : IndexedDB in this browser profile
+// Both adapters: kind, label, open(), list(), save(entry, markdown), remove(id)
 
 import { idbGetAll, idbPut, idbDelete, kv } from './idb.js';
-import { normalizeDoc, DOC_SCHEMA } from '../engine/model.js';
+
+const MODE_KEY = 'pw.storageMode';
+const HANDLE_KEY = 'dirHandle';
+const SUBDIR = 'explorations';
+export const ENTRY_FORMAT = 'product-workflow/exploration@1';
 
 export const fsSupported = () =>
-  typeof window !== 'undefined' && 'showDirectoryPicker' in window && window.isSecureContext && window.self === window.top;
+  'showDirectoryPicker' in window && window.isSecureContext && window.self === window.top;
 
-// ---------------- IndexedDB (fallback) ----------------
+export function savedMode() {
+  try { return localStorage.getItem(MODE_KEY); } catch { return null; }
+}
+function rememberMode(mode) {
+  try { localStorage.setItem(MODE_KEY, mode); } catch { /* storage disabled */ }
+}
+
+/** Validate untrusted JSON (from disk or a backup) into a safe entry. */
+export function normalizeEntry(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Not an entry');
+  const id = String(raw.id ?? '');
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) throw new Error('Invalid id');
+  const answers = {};
+  if (raw.answers && typeof raw.answers === 'object') {
+    for (const [qid, fields] of Object.entries(raw.answers).slice(0, 200)) {
+      if (!/^[\w-]{1,60}$/.test(qid) || !fields || typeof fields !== 'object') continue;
+      answers[qid] = {};
+      for (const [fid, v] of Object.entries(fields).slice(0, 50)) {
+        if (/^[\w-]{1,60}$/.test(fid) && (typeof v === 'string' || typeof v === 'number')) answers[qid][fid] = String(v).slice(0, 50000);
+      }
+    }
+  }
+  const now = new Date().toISOString();
+  return {
+    format: ENTRY_FORMAT,
+    id,
+    title: String(raw.title ?? '').slice(0, 200),
+    answers,
+    createdAt: String(raw.createdAt || now).slice(0, 40),
+    updatedAt: String(raw.updatedAt || now).slice(0, 40),
+  };
+}
+
+// ---------------- browser storage (IndexedDB) ----------------
 export class IdbStore {
-  constructor() { this.kind = 'idb'; this.label = 'Browser storage'; this.canWriteOutputs = false; }
+  constructor() { this.kind = 'idb'; this.label = 'This browser'; }
   async open() {
-    // Ask the browser not to evict our data under storage pressure (best effort).
-    try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch { /* ignore */ }
-    return true;
+    try { await navigator.storage?.persist?.(); } catch { /* best effort */ }
+    rememberMode('idb');
   }
   async list() {
-    const rows = await idbGetAll('docs');
-    const docs = [];
-    for (const r of rows) { try { docs.push(normalizeDoc(r)); } catch { /* skip corrupt */ } }
-    return { docs, problems: [] };
+    const out = [];
+    for (const r of await idbGetAll('entries')) { try { out.push(normalizeEntry(r)); } catch { /* skip */ } }
+    return out;
   }
-  async save(doc) { await idbPut('docs', JSON.parse(JSON.stringify(doc))); }
-  async remove(id) { await idbDelete('docs', id); }
-  async writeOutput() { return false; }
+  save(entry) { return idbPut('entries', JSON.parse(JSON.stringify(entry))); }
+  remove(id) { return idbDelete('entries', id); }
 }
 
-// ---------------- File System Access API (primary) ----------------
-const HANDLE_KEY = 'dirHandle';
-const WORKSPACE_FILE = 'workspace.json';
-
-export async function getSavedDirHandle() {
-  try { return (await kv.get(HANDLE_KEY)) || null; } catch { return null; }
-}
-export async function forgetDirHandle() { try { await kv.del(HANDLE_KEY); } catch { /* ignore */ } }
-
+// ---------------- folder on this computer (File System Access API) ----------------
 export class FsStore {
-  constructor(dirHandle) {
+  constructor(dir) {
     this.kind = 'fs';
-    this.dir = dirHandle;
-    this.label = `Folder: ${dirHandle.name}`;
-    this.canWriteOutputs = true;
+    this.dir = dir;
+    this.label = `Folder “${dir.name}”`;
     this.queue = Promise.resolve();
   }
 
-  /** Serialise writes so two saves never race on the same file. */
-  enqueue(fn) {
-    const run = this.queue.then(fn, fn);
-    this.queue = run.catch(() => {});
-    return run;
-  }
-
-  /**
-   * Opens the folder picker. `confirmRisky(message)` is called when the chosen folder
-   * looks like a git repository or this app's own source folder; return false to cancel.
-   */
-  static async pick(confirmRisky = () => true) {
+  /** Opens the folder picker. confirmRisky(message) → false cancels. */
+  static async pick(confirmRisky) {
     const dir = await window.showDirectoryPicker({ id: 'product-workflow', mode: 'readwrite' });
     const risk = await FsStore.repoRisk(dir);
     if (risk && !(await confirmRisky(risk))) {
-      const err = new Error('Folder choice cancelled');
-      err.name = 'AbortError';
-      throw err;
+      const e = new Error('cancelled'); e.name = 'AbortError'; throw e;
     }
     const store = new FsStore(dir);
     await store.ensurePermission(true);
@@ -70,94 +84,93 @@ export class FsStore {
     return store;
   }
 
-  /**
-   * Browsers only let us see inside the chosen folder, not its parents, so this detects a
-   * repository root (or the app's own folder), not a subfolder of a repository.
-   */
+  /** The saved folder from a previous visit, if any. */
+  static async saved() {
+    try { const h = await kv.get(HANDLE_KEY); return h ? new FsStore(h) : null; } catch { return null; }
+  }
+
+  // Browsers only let us look inside the chosen folder, so this catches a repository root
+  // (or this app's own folder), not a subfolder of one.
   static async repoRisk(dir) {
     const has = async (name, kind) => {
-      try {
-        if (kind === 'dir') await dir.getDirectoryHandle(name);
-        else await dir.getFileHandle(name);
-        return true;
-      } catch { return false; }
+      try { kind === 'dir' ? await dir.getDirectoryHandle(name) : await dir.getFileHandle(name); return true; } catch { return false; }
     };
     const isRepo = (await has('.git', 'dir')) || (await has('.git', 'file'));
-    const isAppFolder = (await has('sw.js', 'file')) && (await has('manifest.webmanifest', 'file'));
-    if (!isRepo && !isAppFolder) return '';
-    return `“${dir.name}” looks like ${isRepo ? 'a git repository' : 'this app’s own source folder'}.\n\n` +
-      'If you save documents here and push it to GitHub, your data could become PUBLIC. ' +
-      'The safest choice is a separate folder outside any repository (and outside OneDrive/Dropbox if you want it to stay on this computer).\n\n' +
+    const isApp = (await has('sw.js', 'file')) && (await has('manifest.webmanifest', 'file'));
+    if (!isRepo && !isApp) return '';
+    return `“${dir.name}” looks like ${isRepo ? 'a git repository' : 'this app’s own folder'}.\n\n` +
+      'If you save answers here and push it to GitHub, they could become PUBLIC. ' +
+      'Pick a separate folder outside any repository (and outside OneDrive or Dropbox if it should stay on this computer).\n\n' +
       'Use this folder anyway?';
   }
 
   async permission() {
-    if (!this.dir.queryPermission) return 'granted';
-    return this.dir.queryPermission({ mode: 'readwrite' });
+    return this.dir.queryPermission ? this.dir.queryPermission({ mode: 'readwrite' }) : 'granted';
   }
 
-  /** request=true must be called from a user gesture. */
+  /** request=true must run inside a click handler. */
   async ensurePermission(request = false) {
     let p = await this.permission();
     if (p !== 'granted' && request && this.dir.requestPermission) p = await this.dir.requestPermission({ mode: 'readwrite' });
-    if (p !== 'granted') throw new Error('Permission to the folder was not granted');
-    return true;
+    if (p !== 'granted') throw new Error('The browser needs permission to use the folder again');
   }
 
   async open() {
     await this.ensurePermission(false);
-    this.docsDir = await this.dir.getDirectoryHandle('documents', { create: true });
-    // Write a small marker describing the workspace format (no personal data).
-    try {
-      await this.dir.getFileHandle(WORKSPACE_FILE);
-    } catch {
-      await this.writeFile(this.dir, WORKSPACE_FILE, JSON.stringify({
-        app: 'Product Workflow', format: DOC_SCHEMA,
-        note: 'Each file in documents/ is one document (plain JSON). Rendered output goes to output/.',
-        createdAt: new Date().toISOString(),
-      }, null, 2) + '\n');
-    }
-    return true;
+    this.sub = await this.dir.getDirectoryHandle(SUBDIR, { create: true });
+    rememberMode('fs');
   }
 
-  async writeFile(dirHandle, name, data) {
-    const fh = await dirHandle.getFileHandle(name, { create: true });
+  enqueue(fn) {
+    const run = this.queue.then(fn, fn);
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  async write(name, text) {
+    const fh = await this.sub.getFileHandle(name, { create: true });
     const w = await fh.createWritable();
-    try { await w.write(data); } finally { await w.close(); }
+    try { await w.write(text); } finally { await w.close(); }
   }
 
   async list() {
-    const docs = [];
-    const problems = [];
-    for await (const [name, handle] of this.docsDir.entries()) {
-      if (handle.kind !== 'file' || !name.endsWith('.json')) continue;
-      try {
-        const file = await handle.getFile();
-        const doc = normalizeDoc(JSON.parse(await file.text()));
-        if (`${doc.id}.json` !== name) problems.push(`${name}: id "${doc.id}" does not match its file name (loaded anyway)`);
-        docs.push(doc);
-      } catch (e) {
-        problems.push(`${name}: ${e.message}`);
-      }
+    const out = [];
+    for await (const [name, h] of this.sub.entries()) {
+      if (h.kind !== 'file' || !name.endsWith('.json')) continue;
+      try { out.push(normalizeEntry(JSON.parse(await (await h.getFile()).text()))); } catch { /* skip unreadable */ }
     }
-    return { docs, problems };
+    return out;
   }
 
-  save(doc) {
-    return this.enqueue(() => this.writeFile(this.docsDir, `${doc.id}.json`, JSON.stringify(doc, null, 2) + '\n'));
+  save(entry, markdown) {
+    return this.enqueue(async () => {
+      await this.write(`${entry.id}.json`, JSON.stringify(entry, null, 2) + '\n');
+      if (markdown) await this.write(`${entry.id}.md`, markdown);
+    });
   }
 
   remove(id) {
     return this.enqueue(async () => {
-      try { await this.docsDir.removeEntry(`${id}.json`); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+      for (const n of [`${id}.json`, `${id}.md`]) {
+        try { await this.sub.removeEntry(n); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+      }
     });
   }
+}
 
-  writeOutput(name, data) {
-    return this.enqueue(async () => {
-      const out = await this.dir.getDirectoryHandle('output', { create: true });
-      await this.writeFile(out, name, data);
-      return true;
-    });
+/**
+ * Reopen whatever storage was set up on the landing page.
+ * Returns { store } on success, { needsReconnect: FsStore } if the folder needs a click,
+ * or {} when nothing has been set up yet.
+ */
+export async function reopenStore() {
+  const mode = savedMode();
+  if (mode === 'idb') { const s = new IdbStore(); await s.open(); return { store: s }; }
+  if (mode === 'fs' && fsSupported()) {
+    const s = await FsStore.saved();
+    if (!s) return {};
+    if ((await s.permission()) === 'granted') { await s.open(); return { store: s }; }
+    return { needsReconnect: s };
   }
+  return {};
 }

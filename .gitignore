@@ -1,14 +1,17 @@
 # Product Workflow — keep personal data out of this PUBLIC repository.
-# These are the files the app creates when you choose a data folder.
 # (Best practice: keep your data folder outside this repo entirely.)
+
+# Answers the app saves when you choose a folder
+explorations/
+
+# Downloaded answers and backups
+product-workflow-backup-*.json
+*-20[0-9][0-9]-[0-9][0-9]-[0-9][0-9].md
+
+# Older versions of this app saved data here
 documents/
 output/
 workspace.json
-
-# Downloads from "Export backup" and "Download all as ZIP"
-product-workflow-backup-*.json
-product-workflow-output-*.zip
-*.data.json
 
 # OS / editor clutter
 .DS_Store

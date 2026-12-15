@@ -1,7 +1,7 @@
-// Tiny promise wrapper around IndexedDB.
+// Tiny promise wrapper around IndexedDB (browser storage fallback + saved folder handle).
 
 const DB_NAME = 'product-workflow';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 let dbPromise = null;
 
 export function openDb() {
@@ -11,27 +11,23 @@ export function openDb() {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
-      if (!db.objectStoreNames.contains('docs')) db.createObjectStore('docs', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('entries')) db.createObjectStore('entries', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error('Database upgrade blocked by another open tab'));
+    req.onblocked = () => reject(new Error('Close other tabs of this app and reload'));
   });
   return dbPromise;
 }
 
+function done(tx) {
+  return new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error); });
+}
 function wrap(req) {
-  return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+  return new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
 }
 
-export async function idbGet(store, key) {
-  const db = await openDb();
-  return wrap(db.transaction(store, 'readonly').objectStore(store).get(key));
-}
 export async function idbGetAll(store) {
   const db = await openDb();
   return wrap(db.transaction(store, 'readonly').objectStore(store).getAll());
@@ -39,19 +35,18 @@ export async function idbGetAll(store) {
 export async function idbPut(store, value, key) {
   const db = await openDb();
   const tx = db.transaction(store, 'readwrite');
-  const os = tx.objectStore(store);
-  key === undefined ? os.put(value) : os.put(value, key);
-  return new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error); });
+  key === undefined ? tx.objectStore(store).put(value) : tx.objectStore(store).put(value, key);
+  return done(tx);
 }
 export async function idbDelete(store, key) {
   const db = await openDb();
   const tx = db.transaction(store, 'readwrite');
   tx.objectStore(store).delete(key);
-  return new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+  return done(tx);
 }
 
 export const kv = {
-  get: key => idbGet('kv', key),
+  async get(key) { const db = await openDb(); return wrap(db.transaction('kv', 'readonly').objectStore('kv').get(key)); },
   set: (key, value) => idbPut('kv', value, key),
   del: key => idbDelete('kv', key),
 };
