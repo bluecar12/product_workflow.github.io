@@ -1,17 +1,19 @@
 # Product Workflow — keep personal data out of this PUBLIC repository.
 # (Best practice: keep your data folder outside this repo entirely.)
 
-# Answers the app saves when you choose a folder
-explorations/
+# Ideas and the spreadsheet the app saves when you choose a folder
+ideas/
+product-ideas*.xlsx
 
-# Downloaded answers and backups
+# Backups
 product-workflow-backup-*.json
-*-20[0-9][0-9]-[0-9][0-9]-[0-9][0-9].md
 
 # Older versions of this app saved data here
+explorations/
 documents/
 output/
 workspace.json
+*-20[0-9][0-9]-[0-9][0-9]-[0-9][0-9].md
 
 # OS / editor clutter
 .DS_Store

@@ -1,7 +1,7 @@
 // Minimal offline service worker: pre-caches the app shell and serves it cache-first.
 // It only ever requests files from this same site. Bump VERSION when you change any file.
 
-const VERSION = 'pw-v3';
+const VERSION = 'pw-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -13,7 +13,10 @@ const ASSETS = [
   './icons/icon-512.png',
   './js/landing.js',
   './js/questionnaire.js',
-  './js/questions.js',
+  './js/workflow.js',
+  './js/ideas.js',
+  './js/xlsx.js',
+  './js/zip.js',
   './js/sw-register.js',
   './js/util.js',
   './js/storage/idb.js',

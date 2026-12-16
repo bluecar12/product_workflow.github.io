@@ -1,4 +1,4 @@
-// Minimal ZIP writer (STORE method, no compression). Enough for .docx and multi-file exports.
+// Minimal ZIP writer (STORE method, no compression), used to build the .xlsx spreadsheet.
 // Pure JS, runs in the browser; no external library.
 
 const CRC_TABLE = (() => {

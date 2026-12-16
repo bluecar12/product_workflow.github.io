@@ -1,14 +1,15 @@
 // Local storage for questionnaire entries. Nothing here touches the network.
-//   Folder mode  : <your folder>/explorations/<id>.json  (+ a readable <id>.md copy)
+//   Folder mode  : <your folder>/ideas/<id>.json, plus <your folder>/product-ideas.xlsx (kept up to date)
 //   Browser mode : IndexedDB in this browser profile
-// Both adapters: kind, label, open(), list(), save(entry, markdown), remove(id)
+// Both adapters: kind, label, open(), list(), save(entry), remove(id), writeSpreadsheet(bytes)
 
 import { idbGetAll, idbPut, idbDelete, kv } from './idb.js';
 
 const MODE_KEY = 'pw.storageMode';
 const HANDLE_KEY = 'dirHandle';
-const SUBDIR = 'explorations';
-export const ENTRY_FORMAT = 'product-workflow/exploration@1';
+const SUBDIR = 'ideas';
+export const SPREADSHEET_NAME = 'product-ideas.xlsx';
+export const ENTRY_FORMAT = 'product-workflow/idea@1';
 
 export const fsSupported = () =>
   'showDirectoryPicker' in window && window.isSecureContext && window.self === window.top;
@@ -60,6 +61,7 @@ export class IdbStore {
   }
   save(entry) { return idbPut('entries', JSON.parse(JSON.stringify(entry))); }
   remove(id) { return idbDelete('entries', id); }
+  async writeSpreadsheet() { return false; } // browser mode: download it instead
 }
 
 // ---------------- folder on this computer (File System Access API) ----------------
@@ -99,7 +101,7 @@ export class FsStore {
     const isApp = (await has('sw.js', 'file')) && (await has('manifest.webmanifest', 'file'));
     if (!isRepo && !isApp) return '';
     return `“${dir.name}” looks like ${isRepo ? 'a git repository' : 'this app’s own folder'}.\n\n` +
-      'If you save answers here and push it to GitHub, they could become PUBLIC. ' +
+      'If you save your ideas here and push it to GitHub, they could become PUBLIC. ' +
       'Pick a separate folder outside any repository (and outside OneDrive or Dropbox if it should stay on this computer).\n\n' +
       'Use this folder anyway?';
   }
@@ -127,10 +129,10 @@ export class FsStore {
     return run;
   }
 
-  async write(name, text) {
-    const fh = await this.sub.getFileHandle(name, { create: true });
+  async write(name, data, dir = this.sub) {
+    const fh = await dir.getFileHandle(name, { create: true });
     const w = await fh.createWritable();
-    try { await w.write(text); } finally { await w.close(); }
+    try { await w.write(data); } finally { await w.close(); }
   }
 
   async list() {
@@ -142,16 +144,18 @@ export class FsStore {
     return out;
   }
 
-  save(entry, markdown) {
-    return this.enqueue(async () => {
-      await this.write(`${entry.id}.json`, JSON.stringify(entry, null, 2) + '\n');
-      if (markdown) await this.write(`${entry.id}.md`, markdown);
-    });
+  save(entry) {
+    return this.enqueue(() => this.write(`${entry.id}.json`, JSON.stringify(entry, null, 2) + '\n'));
+  }
+
+  /** Keep product-ideas.xlsx in the chosen folder up to date. */
+  writeSpreadsheet(bytes) {
+    return this.enqueue(async () => { await this.write(SPREADSHEET_NAME, bytes, this.dir); return true; });
   }
 
   remove(id) {
     return this.enqueue(async () => {
-      for (const n of [`${id}.json`, `${id}.md`]) {
+      for (const n of [`${id}.json`]) {
         try { await this.sub.removeEntry(n); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
       }
     });
