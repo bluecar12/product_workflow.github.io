@@ -5,9 +5,11 @@
 // Ids must stay stable once you have saved answers (they are the storage keys).
 
 export const PRINCIPLES = [
+  ['Two ways in: find or evaluate.', 'No problem in mind yet? Start in the Problem backlog: capture problems as you notice them, let them age, and review them monthly. Have one already? Evaluate it: start with the quick scorecard for a fast read, then take it through the steps.'],
   ['Think A → B, with Z in view.', 'Know your end state (Z), but solve only the next problem (A → B). When you reach B, repeat. Don’t plan A → B → C.'],
   ['Work through the steps in order.', 'Each step ends with a gate. Don’t move on until every gate item is true. If a gate fails, go back a step or kill the idea.'],
   ['Watch for forks.', 'Some steps split depending on the kind of business. Your choices (motion, funding, public vs. private) decide which advice you see.'],
+  ['Want a quick and dirty analysis? Use the Product Idea Quick Scorecard.', 'If you want a fast read on an idea before working through all ten steps, answer the quick scorecard. Yes/no questions are Pass or Fail: a single fail is a serious warning, so fix it or drop the idea. The other questions are rated 1–5, and each one shows what 1 and 5 mean (5 is always the best case for you). Use the average to compare ideas, then take the promising ones through the full steps.'],
 ];
 
 export const MOTIONS = [
@@ -19,15 +21,71 @@ export const MOTIONS = [
 ];
 
 export const STEPS = [
-  // ------------------------------------------------------------------ 1
+  // ------------------------------------------------------------------ 1 (problem)
   {
-    id: 's1', title: 'Choose the industry',
+    id: 's2', title: 'Choose the problem',
     sections: [
       {
-        title: 'Purpose and staying power',
+        title: 'Purpose',
+        guidance: 'Decide why you’re building before deciding what. If money is the only answer, you’ll quit when it gets hard.',
         fields: [
-          { id: 'why', type: 'long', label: 'Why are you building? What drives you to solve this problem, other than money?' },
-          { id: 'five_years', type: 'choice', label: 'Could you see the company working on this in five years without getting bored?', options: ['Yes', 'Not sure', 'No'], warnIf: 'No', warning: 'The gate needs you to still care in five years. Consider a different industry.' },
+          { id: 'why', type: 'long', label: 'Why do you want to solve this problem, other than money?' },
+          { id: 'five_years', type: 'choice', label: 'Could you see yourself working on this problem in five years?', options: ['Yes', 'Not sure', 'No'], warnIf: 'No', warning: 'The gate needs you to still want to work on this problem in five years. Look for a problem you won’t get bored of.' },
+        ],
+      },
+      {
+        title: 'The problem',
+        guidance: 'Especially for engineers: stop pursuing things because they’re cool to build. “Interesting to build” and “painful enough to pay for” are different questions. Only the second one builds a business. (Still hunting for a problem? Use the Problem backlog.)',
+        fields: [
+          { id: 'chosen', type: 'long', label: 'The problem you’re evaluating, in one sentence, without mentioning your solution or the technology' },
+        ],
+      },
+      {
+        title: 'Your edge on this problem',
+        guidance: 'Trap: being the buyer makes you overconfident. Your exact problem may be rarer than you think, or you may be willing to pay when others aren’t. Confirm everything with real practitioners: AI surfaces hypotheses; people confirm the pain.',
+        fields: [
+          { id: 'lists', type: 'checklist', label: 'Which of your three lists does it come from? (Good ideas come from at least two.)', items: ['Things that frustrate me day to day', 'People I have unique connections to (a profession, community or industry I know from the inside)', 'Niche passions I have'] },
+          { id: 'personal', type: 'long', label: 'Do you know this problem better than most people? Past jobs and projects: what did you complain about, what workarounds did you build, what did you wish someone would sell you?' },
+          { id: 'common_specific', type: 'choice', label: 'Is this common knowledge or specific to you?', options: ['Common knowledge (validated but crowded)', 'Specific to me (an edge, but I must confirm others have it)'] },
+        ],
+      },
+      {
+        title: 'Test the problem’s quality',
+        fields: [
+          { id: 'painkiller', type: 'choice', label: 'Painkiller or vitamin? If your product disappeared tomorrow, would customers scramble to replace it or barely notice?', options: ['Painkiller', 'Vitamin', 'Not sure yet'], warnIf: 'Vitamin', warning: 'The gate needs a painkiller.' },
+          { id: 'root_cause', type: 'long', label: 'Root cause or symptom? Customers describe symptoms; the real problem may be upstream. Ask “why?” several times. What’s the root cause?' },
+          { id: 'better', type: 'long', label: 'Is “good enough” already good enough? How much better than the current workaround would you be? (Often several times better, to overcome switching costs.)' },
+          { id: 'size', type: 'choice', label: 'Feature, product or company? Could an existing platform add this in a quarter?', options: ['Feature', 'Product', 'Company'], warnIf: 'Feature', warning: 'Feature-sized problems fail this step’s gate.' },
+          { id: 'why_unsolved', type: 'long', label: 'Why hasn’t this been solved already? Good answers: it only recently became possible, the market was too small until now, or incumbents ignore this segment. “Nobody thought of it” is a bad answer.' },
+          { id: 'defensibility', type: 'long', label: 'What stops a well-funded competitor from copying you in 18 months? (Network effects, proprietary data, switching costs, integrations, brand.)' },
+          { id: 'ai_risk', type: 'long', label: 'Could AI commoditize this or let a three-person startup match you?' },
+          { id: 'pricing_power', type: 'long', label: 'Will customers pay for quality, speed or outcomes, or compare on price alone?' },
+          { id: 'drop_criteria', type: 'long', label: 'Guard against falling in love: what would make you drop this problem? (Write it before you validate, and actively look for that evidence.)' },
+        ],
+      },
+    ],
+    gate: [
+      { text: 'You can describe the problem in one sentence without mentioning a solution.' },
+      { text: 'It’s a painkiller, and it’s a root cause rather than a symptom.' },
+      { text: 'It comes from at least two of your three lists.' },
+      { text: 'It’s big enough to be a product, not just a feature.' },
+      { text: 'You have a good answer to “why hasn’t this been solved already?”' },
+      { text: 'You can name what stops a well-funded competitor from copying you in 18 months.' },
+      { text: 'You wrote down what would make you drop it.' },
+      { text: 'Your reason for solving this problem goes beyond money.' },
+      { text: 'You could see yourself working on this problem in five years.' },
+    ],
+  },
+
+  // ------------------------------------------------------------------ 2 (industry)
+  {
+    id: 's1', title: 'Check the industry',
+    sections: [
+      {
+        title: 'Staying power',
+        guidance: 'Your problem decides the industry. Now check that the industry around it is worth years of your life: you’ll live with its customers, events, jargon and economics.',
+        fields: [
+          { id: 'five_years', type: 'choice', label: 'Could you see yourself working in this industry for five years without getting bored?', options: ['Yes', 'Not sure', 'No'], warnIf: 'No', warning: 'The gate needs you to still want this industry in five years. Consider a different one.' },
         ],
       },
       {
@@ -69,7 +127,8 @@ export const STEPS = [
       },
       {
         title: 'The 10-day learning sprint',
-        guidance: 'Goal: hold a high-level conversation with an expert.',
+        badge: 'Extra credit',
+        guidance: 'Optional, but especially useful when the industry is new to you. Goal: hold a high-level conversation with an expert.',
         fields: [
           {
             id: 'sprint', type: 'checklist', label: 'Sprint progress', items: [
@@ -87,65 +146,10 @@ export const STEPS = [
     ],
     gate: [
       { text: 'The industry is growing, and you can explain why now.' },
-      { text: 'Your motivation goes beyond money, and you’d still care in five years.' },
+      { text: 'You’d still want to work in this industry in five years.' },
       { text: 'You can afford the regulatory burden, or it becomes your moat.' },
-      { text: 'You completed the 10-day sprint and can talk credibly with an expert.' },
+      { text: 'You can talk credibly with an industry expert (the 10-day sprint is the fastest way there if the industry is new to you).' },
       { text: 'You know whether the market is fragmented or concentrated, and who would fight you.' },
-    ],
-  },
-
-  // ------------------------------------------------------------------ 2
-  {
-    id: 's2', title: 'Choose the problem',
-    sections: [
-      {
-        title: 'Shift how you see problems',
-        guidance: 'Small annoyances often point to large markets: if you feel the friction, thousands of others probably do too. Spreadsheets, manual work and paid consultants are signs the problem is real. Especially for engineers: “interesting to build” and “painful enough to pay for” are different questions. Only the second builds a business.',
-        fields: [
-          { id: 'backlog', type: 'long', rows: 7, label: 'Running problem list. For each: who had the problem, what they were trying to do, and what workaround they used.' },
-          { id: 'chosen', type: 'long', label: 'The problem you’re choosing, in one sentence, without mentioning your solution or the technology' },
-        ],
-      },
-      {
-        title: 'Let problems age',
-        guidance: 'You don’t have to work on a problem right away. Revisit the list monthly. Problems that keep resurfacing earn a deeper look; ones that fade weren’t worth solving.',
-        fields: [
-          { id: 'aging', type: 'long', label: 'Tracking: how often it happens, how severe it is, whether others bring it up unprompted, whether anyone already pays to solve it' },
-        ],
-      },
-      {
-        title: 'Where to find problems',
-        guidance: 'Trap: being the buyer makes you overconfident. Your exact problem may be rarer than you think, or you may be willing to pay when others aren’t. Confirm everything with real practitioners: AI surfaces hypotheses; people confirm the pain.',
-        fields: [
-          { id: 'lists', type: 'checklist', label: 'Which of your three lists does it come from? (Good ideas come from at least two.)', items: ['Things that frustrate me day to day', 'People I have unique connections to (a profession, community or industry I know from the inside)', 'Niche passions I have'] },
-          { id: 'personal', type: 'long', label: 'Do you know this problem better than most people? Past jobs and projects: what did you complain about, what workarounds did you build, what did you wish someone would sell you?' },
-          { id: 'common_specific', type: 'choice', label: 'Is this common knowledge or specific to you?', options: ['Common knowledge (validated but crowded)', 'Specific to me (an edge, but I must confirm others have it)'] },
-          { id: 'gaps', type: 'long', label: 'Gaps in your industry: where do time, money and errors pile up? Look at handoffs, spreadsheet or paper processes, work growing faster than headcount, new compliance work, segments too small for big vendors. (If you can’t name any, you don’t know the industry well enough yet.)' },
-        ],
-      },
-      {
-        title: 'Test the problem’s quality',
-        fields: [
-          { id: 'painkiller', type: 'choice', label: 'Painkiller or vitamin? If your product disappeared tomorrow, would customers scramble to replace it or barely notice?', options: ['Painkiller', 'Vitamin', 'Not sure yet'], warnIf: 'Vitamin', warning: 'The gate needs a painkiller.' },
-          { id: 'root_cause', type: 'long', label: 'Root cause or symptom? Customers describe symptoms; the real problem may be upstream. Ask “why?” several times. What’s the root cause?' },
-          { id: 'better', type: 'long', label: 'Is “good enough” already good enough? How much better than the current workaround would you be? (Often several times better, to overcome switching costs.)' },
-          { id: 'size', type: 'choice', label: 'Feature, product or company? Could an existing platform add this in a quarter?', options: ['Feature', 'Product', 'Company'], warnIf: 'Feature', warning: 'Feature-sized problems fail this step’s gate.' },
-          { id: 'why_unsolved', type: 'long', label: 'Why hasn’t this been solved already? Good answers: it only recently became possible, the market was too small until now, or incumbents ignore this segment. “Nobody thought of it” is a bad answer.' },
-          { id: 'defensibility', type: 'long', label: 'What stops a well-funded competitor from copying you in 18 months? (Network effects, proprietary data, switching costs, integrations, brand.)' },
-          { id: 'ai_risk', type: 'long', label: 'Could AI commoditize this or let a three-person startup match you?' },
-          { id: 'pricing_power', type: 'long', label: 'Will customers pay for quality, speed or outcomes, or compare on price alone?' },
-          { id: 'drop_criteria', type: 'long', label: 'Guard against falling in love: what would make you drop this problem? (Write it before you validate, and actively look for that evidence.)' },
-        ],
-      },
-    ],
-    gate: [
-      { text: 'You can describe the problem in one sentence without mentioning a solution.' },
-      { text: 'It’s a painkiller, and it’s a root cause rather than a symptom.' },
-      { text: 'It comes from at least two of your three lists.' },
-      { text: 'It’s big enough to be a product, not just a feature.' },
-      { text: 'You have a good answer to “why hasn’t this been solved already?”' },
-      { text: 'You can name what stops a well-funded competitor from copying you in 18 months.' },
-      { text: 'You wrote down what would make you drop it.' },
     ],
   },
 
@@ -486,46 +490,51 @@ export function fundingTrackFor(choice) {
   return 'bootstrap';
 }
 
-// ---------------------------------------------------------------- appendix scorecard
-// type: 'gate' (pass/fail) or 'scored' (1–5).
+// ---------------------------------------------------------------- product idea quick scorecard
+// [id, category, question, type, low, high]
+// type 'gate' = Pass / Fail (Pass means "yes"). type 'scored' = 1–5, where 5 is always best for you.
+// The id is how saved answers are stored: never reuse or renumber an id. New questions get a new id (next free: q44).
 export const SCORECARD = [
-  ['Purpose', 'What customer problem are you solving, in one sentence?', 'gate'],
-  ['Purpose', 'Why do you care about this problem beyond revenue?', 'scored'],
-  ['Purpose', 'Would you still care about this in five years, or get bored?', 'scored'],
-  ['Growth', 'Is the industry growing?', 'gate'],
-  ['Growth', 'Are customer budgets for this category rising?', 'scored'],
-  ['Growth', 'Is venture or corporate capital moving in (funding, M&A)?', 'scored'],
-  ['Growth', 'Is hiring in the industry increasing?', 'scored'],
-  ['Growth', 'What structural tailwinds exist (technology, regulation, demographics, cost curves)?', 'scored'],
-  ['Growth', 'Why now? What changed in the last 2–3 years that makes this possible?', 'gate'],
-  ['Growth', 'Is the industry cyclical (interest rates, commodities, government budgets)?', 'scored'],
-  ['Customer', 'Is the problem urgent, or a nice-to-have?', 'scored'],
-  ['Customer', 'Who owns the budget to solve it, and how big is it?', 'gate'],
-  ['Customer', 'Do customers have pricing power over you, or will they pay for quality and outcomes?', 'scored'],
-  ['Customer', 'How long is the sales cycle, and can you afford it?', 'scored'],
-  ['Customer', 'Have you talked to 15–20 real buyers, and did they confirm the pain?', 'gate'],
-  ['Regulation', 'What regulations apply, and how much do they cost in time and money?', 'scored'],
-  ['Regulation', 'Can you afford 12–24 months of compliance work?', 'gate'],
-  ['Regulation', 'Do you already operate under similar rules?', 'scored'],
-  ['Regulation', 'Is the regulation stable or shifting? Can you help shape it?', 'scored'],
-  ['Regulation', 'If you solve compliance, does it become a moat against competitors?', 'scored'],
-  ['Skills', 'Can you hold a high-level conversation with an expert after a 10-day sprint?', 'gate'],
-  ['Talent', 'Can you hire people with deep industry experience?', 'scored'],
-  ['Competition', 'Is the market fragmented or dominated by a few incumbents?', 'scored'],
-  ['Competition', 'Who would fight you, and how hard?', 'scored'],
-  ['Competition', 'Why would customers switch from their current alternative, including the status quo?', 'gate'],
-  ['Defensibility', 'What stops a well-funded competitor from copying you in 18 months?', 'scored'],
-  ['Defensibility', 'Do you have network effects, proprietary data, switching costs or integrations?', 'scored'],
-  ['Defensibility', 'Could AI commoditize this product or let a tiny startup match you?', 'scored'],
-  ['Defensibility', 'Does AI make this industry newly accessible to you?', 'scored'],
-  ['Expansion', 'Is there a narrow beachhead segment you can win first?', 'scored'],
-  ['Expansion', 'Are there adjacent segments to grow into afterward?', 'scored'],
-  ['Expansion', 'Which geographies are you targeting, and how do they differ?', 'scored'],
-  ['Execution', 'Should you build, buy or partner to enter?', 'scored'],
-  ['Execution', 'How much capital and time to meaningful revenue? Do you have that patience?', 'gate'],
-  ['Ecosystem', 'Which partners, integrators or distributors do you need, and are they open to you?', 'scored'],
-  ['Decision', 'What are your kill criteria, milestones and stop date?', 'gate'],
-].map(([category, question, type], i) => ({ id: `q${i + 1}`, n: i + 1, category, question, type }));
+  ['q1', 'Purpose', 'Can you describe the customer problem you’re solving in one sentence?', 'gate'],
+  ['q2', 'Purpose', 'How much do you care about this problem beyond revenue?', 'scored', 'Only for the money', 'Would work on it unpaid'],
+  ['q3', 'Purpose', 'How likely are you to still care about this in five years?', 'scored', 'I’d get bored', 'Still excited'],
+  ['q37', 'Problem', 'How good is your answer to “why hasn’t this been solved already?”', 'scored', 'Nobody thought of it', 'Only recently possible, or incumbents ignore this segment'],
+  ['q38', 'Problem', 'How big is this problem: a feature, a product or a company?', 'scored', 'A feature an existing platform could add in a quarter', 'Big enough to build a company on'],
+  ['q39', 'Problem', 'How well do you know this problem firsthand?', 'scored', 'Outsider', 'I’ve lived it, or know the people who do'],
+  ['q4', 'Growth', 'Is the industry growing?', 'gate'],
+  ['q5', 'Growth', 'How fast are customer budgets for this category rising?', 'scored', 'Shrinking', 'Rising fast'],
+  ['q6', 'Growth', 'How much venture or corporate capital is moving in (funding, M&A)?', 'scored', 'None', 'A lot'],
+  ['q7', 'Growth', 'How fast is hiring in the industry increasing?', 'scored', 'Falling', 'Growing fast'],
+  ['q8', 'Growth', 'How strong are the structural tailwinds (technology, regulation, demographics, cost curves)?', 'scored', 'None', 'Very strong'],
+  ['q9', 'Growth', 'Can you explain why now: what changed in the last 2–3 years that makes this possible?', 'gate'],
+  ['q10', 'Growth', 'How steady is the industry through economic cycles (interest rates, commodity prices, government budgets)?', 'scored', 'Booms and busts', 'Steady'],
+  ['q11', 'Customer', 'How urgent is the problem for customers?', 'scored', 'Nice-to-have', 'Urgent'],
+  ['q41', 'Customer', 'How big could this business get?', 'scored', 'A small niche', 'A very large market'],
+  ['q12', 'Customer', 'Can you name who owns the budget to solve it, and roughly how big it is?', 'gate'],
+  ['q13', 'Customer', 'Will customers pay for quality and outcomes, or compare on price alone?', 'scored', 'Price alone', 'Pay for quality'],
+  ['q14', 'Customer', 'How well can you afford the typical sales cycle?', 'scored', 'Too long to afford', 'Short or easily affordable'],
+  ['q42', 'Customer', 'Does the likely price pay for the way you’d have to sell it?', 'scored', 'Small deals that need long sales cycles', 'Deal size easily covers the cost of selling'],
+  ['q15', 'Customer', 'How much real evidence do you have that customers feel this pain?', 'scored', 'Just my hunch', 'Confirmed by real buyers (15–20 conversations, or signups and pre-orders)'],
+  ['q40', 'Customer', 'How easily can you reach these customers?', 'scored', 'No idea where they are', 'I can name 20–30 who’d take my call, or they gather where I can reach them'],
+  ['q16', 'Regulation', 'How light is the regulatory burden, in time and money?', 'scored', 'Heavy and costly', 'Light or none'],
+  ['q17', 'Regulation', 'Can you afford 12–24 months of compliance work (or is none needed)?', 'gate'],
+  ['q20', 'Regulation', 'If you solve compliance, how strong a moat does it give you?', 'scored', 'No moat', 'Strong moat'],
+  ['q21', 'Skills', 'Could you hold a high-level conversation with an industry expert in this product category or industry?', 'gate'],
+  ['q22', 'Talent', 'How easily can you hire people with deep industry experience?', 'scored', 'Very hard', 'Easy'],
+  ['q23', 'Competition', 'How open is the market to a newcomer?', 'scored', 'Dominated by a few incumbents', 'Fragmented'],
+  ['q24', 'Competition', 'How little resistance would you face from competitors?', 'scored', 'Strong players would fight hard', 'No one strong would fight'],
+  ['q25', 'Competition', 'Can you say why customers would switch from their current alternative, including the status quo?', 'gate'],
+  ['q26', 'Defensibility', 'How hard would it be for a well-funded competitor to copy you within 18 months?', 'scored', 'Easy to copy', 'Very hard to copy'],
+  ['q27', 'Defensibility', 'How strong are your network effects, proprietary data, switching costs or integrations?', 'scored', 'None', 'Strong'],
+  ['q28', 'Defensibility', 'How safe is this from AI commoditizing it, or a tiny startup matching you?', 'scored', 'Easily matched', 'Hard to match'],
+  ['q29', 'Defensibility', 'How much does AI make this industry newly accessible to you?', 'scored', 'Not at all', 'Opens it right up'],
+  ['q30', 'Expansion', 'How clear is the narrow beachhead segment you could win first?', 'scored', 'No clear segment', 'Clear and winnable'],
+  ['q31', 'Expansion', 'How much room is there to grow into adjacent segments afterward?', 'scored', 'None', 'Lots'],
+  ['q33', 'Execution', 'How clear is the right way in: build, buy or partner?', 'scored', 'Unclear', 'Clear'],
+  ['q34', 'Execution', 'Do you have the capital and patience to reach meaningful revenue?', 'gate'],
+  ['q35', 'Ecosystem', 'How open are the partners, integrators or distributors you’d need?', 'scored', 'Closed to newcomers', 'Open, or none needed'],
+  ['q43', 'Conviction', 'Does the idea still excite you after 5–7 days?', 'gate'],
+].map(([id, category, question, type, low, high], i) => ({ id, n: i + 1, category, question, type, low, high }));
 
 export const TRUISMS = [
   'Commit to one idea at a time.',

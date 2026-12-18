@@ -4,20 +4,22 @@
 import { h, uid, debounce, toast, downloadBlob, todayISO } from './util.js';
 import { reopenStore, normalizeEntry, ENTRY_FORMAT, SPREADSHEET_NAME } from './storage/stores.js';
 import { PRINCIPLES, STEPS, TRACKS, FUNDING_TRACKS, fundingTrackFor, MOTIONS, SCORECARD, TRUISMS } from './workflow.js';
-import { val, gateProgress, currentStepIndex, gatesPassed, motionOf, statusOf, scorecardSummary, ideaName, ideasWorkbook } from './ideas.js';
+import { val, gateProgress, currentStepIndex, gatesPassed, motionOf, statusOf, scorecardSummary, scorecardByCategory, ideaName, ideasWorkbook } from './ideas.js';
 import { registerServiceWorker } from './sw-register.js';
+import { backlogView } from './backlog.js';
+import { readingView, readingCounts } from './reading.js';
 
 const BACKUP_FORMAT = 'product-workflow/backup@3';
 const $ = id => document.getElementById(id);
 /** replaceChildren that accepts nested arrays and skips null/false. */
 const fill = (el, items) => el.replaceChildren(...[items].flat(Infinity).filter(x => x !== null && x !== undefined && x !== false));
-const state = { store: null, entries: [], current: null, view: 'overview', dirty: false };
+const state = { store: null, entries: [], problems: [], current: null, view: 'overview', dirty: false, backlogFilter: 'active', openProblemId: null };
 
 // ------------------------------------------------------------------ data
 
 function newEntry() {
   const now = new Date().toISOString();
-  return { format: ENTRY_FORMAT, id: uid('idea'), title: '', answers: {}, createdAt: now, updatedAt: now };
+  return { format: ENTRY_FORMAT, kind: 'idea', id: uid('idea'), title: '', answers: {}, createdAt: now, updatedAt: now };
 }
 
 function set(group, key, value) {
@@ -35,7 +37,7 @@ function changed({ rerenderNav = true } = {}) {
 }
 
 const writeSheet = debounce(async () => {
-  try { await state.store.writeSpreadsheet(ideasWorkbook(state.entries)); }
+  try { await state.store.writeSpreadsheet(ideasWorkbook(state.entries, state.problems)); }
   catch (e) { toast(`Couldn’t update ${SPREADSHEET_NAME}: ${e.message}`, 'error', 6000); }
 }, 2500);
 
@@ -52,6 +54,47 @@ const save = debounce(async () => {
   }
 }, 500);
 
+const dirtyProblems = new Set();
+const saveProblems = debounce(async () => {
+  const list = [...dirtyProblems];
+  dirtyProblems.clear();
+  try {
+    for (const p of list) await state.store.save(p);
+    setStatus(`Saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+    writeSheet();
+  } catch (e) {
+    list.forEach(p => dirtyProblems.add(p));
+    setStatus('Not saved', true);
+    toast(`Couldn’t save: ${e.message}`, 'error', 6000);
+  }
+}, 500);
+
+function problemChanged(p, rerender = false) {
+  p.updatedAt = new Date().toISOString();
+  if (!state.problems.includes(p)) state.problems.push(p);
+  dirtyProblems.add(p);
+  setStatus('Saving…');
+  saveProblems();
+  if (rerender) { state.openProblemId = p.id; renderNav(); renderMain(); }
+}
+
+const ideaById = id => state.entries.find(e => e.id === id);
+
+function evaluateProblem(p) {
+  save.flush();
+  const idea = newEntry();
+  idea.title = p.title;
+  idea.answers.s2 = { chosen: p.title };
+  idea.answers.origin = { problem: p.id };
+  state.entries.push(idea);
+  state.current = idea;
+  (p.answers.status ||= {}).idea = idea.id;
+  problemChanged(p);
+  changed();
+  go('overview');
+  toast('New idea created from your backlog. Start with the quick scorecard for a fast read.', 'ok', 6000);
+}
+
 function setStatus(text, error = false) {
   const el = $('save-status');
   el.textContent = text;
@@ -59,7 +102,7 @@ function setStatus(text, error = false) {
 }
 
 window.addEventListener('beforeunload', (e) => {
-  if (state.dirty) { save.flush(); e.preventDefault(); e.returnValue = ''; }
+  if (state.dirty || dirtyProblems.size) { save.flush(); saveProblems.flush(); e.preventDefault(); e.returnValue = ''; }
 });
 
 const sortedEntries = () => [...state.entries].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -68,6 +111,8 @@ const sortedEntries = () => [...state.entries].sort((a, b) => b.updatedAt.locale
 
 function go(view) {
   save.flush();
+  saveProblems.flush();
+  if (view !== 'backlog') state.openProblemId = null;
   state.view = view;
   renderNav();
   renderMain();
@@ -91,7 +136,11 @@ function renderNav() {
     type: 'button', class: `nav-item ${cls}${state.view === view ? ' active' : ''}`, onclick: () => go(view),
   }, h('span', { class: 'nav-label' }, label), extra || null);
 
+  const activeProblems = state.problems.filter(p => p.answers.status?.state !== 'archived').length;
   fill(nav, [
+    h('div', { class: 'nav-group small muted first' }, 'Find'),
+    item('backlog', 'Problem backlog', h('span', { class: 'nav-mark' }, activeProblems ? String(activeProblems) : '')),
+    h('div', { class: 'nav-group small muted' }, 'Evaluate'),
     h('div', { class: 'nav-idea' },
       h('label', { class: 'small muted', for: 'idea-select' }, 'Product idea'),
       h('select', { id: 'idea-select', class: 'input', onchange: ev => openEntry(ev.target.value) },
@@ -99,15 +148,17 @@ function renderNav() {
       h('button', { class: 'btn small block', type: 'button', onclick: () => { save.flush(); state.current = newEntry(); go('overview'); requestAnimationFrame(() => $('idea-title')?.focus()); } }, '+ New idea'),
     ),
     item('overview', 'Overview'),
+    item('scorecard', 'Quick scorecard', h('span', { class: 'nav-mark' }, scoreMark(e))),
     h('div', { class: 'nav-group small muted' }, 'Steps'),
     STEPS.map((s, i) => {
       const p = gateProgress(e, s);
       const mark = !s.gate.length ? (i === cur ? '●' : '') : p.passed ? '✔' : p.done ? `${p.done}/${p.total}` : '';
       return item(s.id, `${i + 1}. ${s.title}`, h('span', { class: `nav-mark${p.passed ? ' ok' : ''}` }, mark), i > cur ? 'ahead' : '');
     }),
-    h('div', { class: 'nav-group small muted' }, 'More'),
-    item('scorecard', 'Industry scorecard', h('span', { class: 'nav-mark' }, scoreMark(e))),
+    h('div', { class: 'nav-group small muted' }, 'Output'),
     item('ideas', 'All ideas (spreadsheet)', h('span', { class: 'nav-mark' }, String(state.entries.length))),
+    h('div', { class: 'nav-group small muted' }, 'Appendix'),
+    item('reading', 'Reading list', h('span', { class: 'nav-mark' }, (() => { const c = readingCounts(); return c.read ? `${c.read}/${c.total}` : ''; })())),
   ]);
 }
 
@@ -119,10 +170,45 @@ function scoreMark(e) {
 function renderMain() {
   const main = $('main');
   const v = state.view;
-  if (v === 'overview') fill(main, overviewView());
+  if (v === 'backlog') fill(main, backlogView({
+    problems: state.problems, ideaById, filter: state.backlogFilter, openId: state.openProblemId,
+    setFilter: f => { state.backlogFilter = f; renderMain(); },
+    change: problemChanged,
+    add: p => { state.openProblemId = null; problemChanged(p, true); toast('Added to your backlog', 'ok'); },
+    remove: async p => {
+      if (!confirm(`Delete “${p.title || 'this problem'}” from your backlog?`)) return;
+      try { await state.store.remove(p.id); } catch (err) { toast(`Couldn’t delete: ${err.message}`, 'error'); return; }
+      state.problems = state.problems.filter(x => x !== p);
+      dirtyProblems.delete(p);
+      writeSheet(); renderNav(); renderMain();
+    },
+    evaluate: evaluateProblem,
+    openIdea: id => openEntry(id),
+  }));
+  else if (v === 'start') fill(main, startView());
+  else if (v === 'reading') fill(main, readingView(renderNav));
+  else if (v === 'overview') fill(main, overviewView());
   else if (v === 'scorecard') fill(main, scorecardView());
   else if (v === 'ideas') fill(main, ideasView());
   else fill(main, stepView(STEPS.findIndex(s => s.id === v)));
+}
+
+// ------------------------------------------------------------------ start
+
+function startView() {
+  return [
+    h('div', { class: 'step-head' }, h('h1', null, 'Where do you want to start?')),
+    h('div', { class: 'start-grid' },
+      h('button', { class: 'start-card', type: 'button', onclick: () => go('backlog') },
+        h('h2', null, 'Find a new problem'),
+        h('p', null, 'No idea yet? Capture problems as you notice them, let them age, and review them monthly. Evaluate the ones that keep coming back.'),
+        h('span', { class: 'start-cta' }, 'Open the problem backlog →')),
+      h('button', { class: 'start-card', type: 'button', onclick: () => { state.current = newEntry(); go('overview'); requestAnimationFrame(() => $('idea-title')?.focus()); } },
+        h('h2', null, 'Evaluate a problem I have'),
+        h('p', null, 'Already have a problem or idea? Get a fast read with the quick scorecard, then take it through the steps, one gate at a time.'),
+        h('span', { class: 'start-cta' }, 'Start evaluating →')),
+    ),
+  ];
 }
 
 // ------------------------------------------------------------------ overview
@@ -166,19 +252,26 @@ function overviewView() {
         oninput: ev => { e.title = ev.target.value; changed(); },
       }),
       killedBanner(e),
+      originLink(e),
       h('div', { class: 'progress' },
         h('div', { class: 'bar' }, h('span', { style: `width:${Math.round((gp.passed / gp.total) * 100)}%` })),
         h('span', { class: 'small muted' }, `${gp.passed} of ${gp.total} gates passed`),
       ),
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', type: 'button', onclick: () => go(STEPS[cur].id) },
-          gp.passed ? `Continue: Step ${cur + 1}, ${STEPS[cur].title} →` : 'Start Step 1: Choose the industry →'),
+          gp.passed ? `Continue: Step ${cur + 1}, ${STEPS[cur].title} →` : `Start Step 1: ${STEPS[0].title} →`),
+        h('button', { class: 'btn', type: 'button', onclick: () => go('scorecard') }, 'Quick scorecard'),
         h('span', { class: 'spacer' }),
         val(e, 'status', 'state') !== 'killed' ? h('button', { class: 'btn danger', type: 'button', onclick: killIdea }, 'Kill this idea') : null,
       ),
     ),
     h('section', { class: 'card' },
+      h('h2', null, 'How to use this playbook'),
+      h('ul', { class: 'principles' }, PRINCIPLES.map(([a, b]) => h('li', null, h('strong', null, a), ' ', b))),
+    ),
+    h('section', { class: 'card' },
       h('h2', null, 'Think A → B, with Z in view'),
+      h('p', { class: 'guidance' }, 'If you are successful in building a company around this idea, what does that look like? What is one step in that direction?'),
       textField('ov', { id: 'end_state', type: 'long', label: 'Your end state (Z)' }),
       textField('ov', { id: 'next_problem', type: 'long', label: 'The next problem to solve (A → B). Solve only this one, then repeat.' }),
     ),
@@ -191,13 +284,17 @@ function overviewView() {
       ),
       motion ? null : h('p', { class: 'small muted' }, 'Until you choose a motion in Step 5, steps with a fork show the advice for both tracks.'),
     ),
-    h('section', { class: 'card' },
-      h('h2', null, 'How to use this playbook'),
-      h('ul', { class: 'principles' }, PRINCIPLES.map(([a, b]) => h('li', null, h('strong', null, a), ' ', b))),
-    ),
     h('p', { class: 'truism' }, `“${truism}”`),
     backupFooter(),
   ];
+}
+
+function originLink(e) {
+  const pid = val(e, 'origin', 'problem');
+  const p = pid && state.problems.find(x => x.id === pid);
+  if (!p) return null;
+  return h('p', { class: 'small muted origin' }, 'From your problem backlog: ',
+    h('button', { class: 'linkish', type: 'button', onclick: () => { state.openProblemId = p.id; go('backlog'); } }, p.title || 'Untitled problem'));
 }
 
 function forkRow(label, value, stepId) {
@@ -263,7 +360,7 @@ function stepView(i) {
   const motion = motionOf(e);
 
   const sections = step.sections.map(sec => h('section', { class: 'card' },
-    h('h2', null, sec.title),
+    h('h2', null, sec.title, sec.badge ? h('span', { class: 'badge-extra' }, sec.badge) : null),
     sec.guidance ? h('p', { class: 'guidance' }, sec.guidance) : null,
     sec.compare ? compareTable() : null,
     sec.fields.map(f => fieldControl(step.id, f)),
@@ -358,11 +455,20 @@ function fieldControl(group, f) {
 function scorecardView() {
   const e = state.current;
   const summary = h('div', { class: 'score-summary' });
+  const byCat = h('table', { class: 'by-cat small' });
   const paint = () => {
     const s = scorecardSummary(e);
     fill(summary, [
-      h('div', null, h('strong', null, `${s.gPass}`), ` of ${s.gTotal} gate questions passed`, s.gFail ? h('span', { class: 'fail' }, ` · ${s.gFail} failed`) : null),
-      h('div', null, h('strong', null, s.avg ?? '–'), ` average score (${s.sCount} of ${s.sTotal} scored)`),
+      h('div', null, h('strong', null, `${s.gPass}`), ` of ${s.gTotal} pass/fail questions passed`, s.gFail ? h('span', { class: 'fail' }, ` · ${s.gFail} failed`) : null),
+      h('div', null, h('strong', null, s.avg ?? '–'), ` average rating (${s.sCount} of ${s.sTotal} rated)`),
+    ]);
+    fill(byCat, [
+      h('thead', null, h('tr', null, h('th', null, 'Category'), h('th', null, 'Average (1–5)'), h('th', null, 'Pass / Fail'))),
+      h('tbody', null, scorecardByCategory(e).map(c => h('tr', null,
+        h('td', null, c.category),
+        h('td', null, c.sTotal ? (c.avg === null ? '–' : h('span', { class: `avg ${c.avg < 3 ? 'low' : c.avg >= 4 ? 'high' : ''}` }, String(c.avg))) : ''),
+        h('td', null, c.gTotal ? [`${c.gPass} / ${c.gTotal}`, c.gFail ? h('span', { class: 'fail' }, ` (${c.gFail} failed)`) : null] : ''),
+      ))),
     ]);
     renderNav();
   };
@@ -375,7 +481,8 @@ function scorecardView() {
     const opts = q.type === 'gate' ? [['pass', 'Pass'], ['fail', 'Fail']] : [1, 2, 3, 4, 5].map(n => [String(n), String(n)]);
     rows.push(h('tr', null,
       h('td', { class: 'num' }, String(q.n)),
-      h('td', null, q.question, h('span', { class: `qtype ${q.type}` }, q.type === 'gate' ? 'Gate' : '1–5')),
+      h('td', null, q.question, h('span', { class: `qtype ${q.type}` }, q.type === 'gate' ? 'Pass / Fail' : '1–5'),
+        q.low ? h('div', { class: 'anchors small muted' }, `1 = ${q.low} · 5 = ${q.high}`) : null),
       h('td', { class: 'pick' }, opts.map(([value, label]) => h('label', { class: `pill-opt ${value}` },
         h('input', { type: 'radio', name, value, checked: v === value, onchange: () => { set('score', q.id, value); paint(); } }),
         h('span', null, label))),
@@ -384,9 +491,9 @@ function scorecardView() {
   }
   paint();
   return [
-    h('div', { class: 'step-head' }, h('div', { class: 'small muted' }, 'Appendix'), h('h1', null, 'Industry scorecard')),
-    h('p', { class: 'muted' }, 'Gate questions are pass/fail; scored questions are rated 1–5 (5 = most favorable for you). Use it alongside Step 1.'),
-    h('section', { class: 'card' }, summary),
+    h('div', { class: 'step-head' }, h('div', { class: 'small muted' }, 'Quick analysis'), h('h1', null, 'Product Idea Quick Scorecard')),
+    h('p', { class: 'muted' }, 'A fast, rough read on an idea. Answer yes/no questions with Pass or Fail. Rate the rest from 1 to 5; each shows what 1 and 5 mean, and 5 is always the best case for you.'),
+    h('section', { class: 'card' }, summary, h('details', { class: 'cat-details', open: true }, h('summary', { class: 'small muted' }, 'By category'), byCat)),
     h('section', { class: 'card flush' }, h('table', { class: 'scorecard' }, h('tbody', null, rows))),
   ];
 }
@@ -395,7 +502,7 @@ function scorecardView() {
 
 function downloadSheet() {
   save.flush();
-  const bytes = ideasWorkbook(state.entries);
+  const bytes = ideasWorkbook(state.entries, state.problems);
   downloadBlob(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `product-ideas-${todayISO()}.xlsx`);
 }
 
@@ -405,7 +512,7 @@ function ideasView() {
   return [
     h('div', { class: 'step-head' }, h('h1', null, 'All product ideas')),
     h('section', { class: 'card' },
-      h('p', null, 'Every idea you run through the playbook is one row in the spreadsheet. It also includes a sheet with all answers and one with scorecard results.'),
+      h('p', null, 'Every idea you evaluate is one row in the spreadsheet. It also has sheets for all answers, quick scorecard results and your problem backlog.'),
       fsMode ? h('p', { class: 'small muted' }, `It’s also kept up to date automatically as ${SPREADSHEET_NAME} in your folder.`) : null,
       h('button', { class: 'btn primary', type: 'button', onclick: downloadSheet, disabled: !list.length }, 'Download spreadsheet (.xlsx)'),
     ),
@@ -426,7 +533,7 @@ function ideasView() {
           );
         })),
       ),
-    ) : h('p', { class: 'muted' }, 'No saved ideas yet. Name an idea on the Overview and start Step 1.'),
+    ) : h('p', { class: 'muted' }, 'No saved ideas yet. Name an idea on the Overview, or pick one from your problem backlog and click “Evaluate this”.'),
     h('div', { class: 'row' },
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn danger small', type: 'button', onclick: deleteCurrent }, `Delete “${ideaName(state.current)}”`),
@@ -452,7 +559,7 @@ async function deleteCurrent() {
 function backupFooter() {
   return h('footer', { class: 'backup small muted' },
     'Backup: ',
-    h('button', { class: 'linkish', type: 'button', onclick: exportBackup }, 'Export all ideas'),
+    h('button', { class: 'linkish', type: 'button', onclick: exportBackup }, 'Export everything'),
     ' · ',
     h('button', { class: 'linkish', type: 'button', onclick: () => $('import-input').click() }, 'Import a backup'),
   );
@@ -460,9 +567,10 @@ function backupFooter() {
 
 function exportBackup() {
   save.flush();
-  const data = { format: BACKUP_FORMAT, exportedAt: new Date().toISOString(), entries: state.entries };
+  saveProblems.flush();
+  const data = { format: BACKUP_FORMAT, exportedAt: new Date().toISOString(), entries: [...state.entries, ...state.problems] };
   downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `product-workflow-backup-${todayISO()}.json`);
-  toast(`Backup downloaded (${data.entries.length} idea${data.entries.length === 1 ? '' : 's'})`, 'ok');
+  toast(`Backup downloaded (${state.entries.length} idea${state.entries.length === 1 ? '' : 's'}, ${state.problems.length} problem${state.problems.length === 1 ? '' : 's'})`, 'ok');
 }
 
 async function importBackup(file) {
@@ -474,19 +582,22 @@ async function importBackup(file) {
   const incoming = [];
   for (const r of raw) { try { incoming.push(normalizeEntry(r)); } catch { /* skip */ } }
   if (!incoming.length) { toast('No valid ideas found in that file', 'error'); return; }
-  const clashes = incoming.filter(e => state.entries.some(x => x.id === e.id)).length;
-  if (!confirm(`Import ${incoming.length} idea(s)?${clashes ? `\n\n${clashes} already exist here and will be replaced by the backup copy.` : ''}`)) return;
+  const all = [...state.entries, ...state.problems];
+  const clashes = incoming.filter(e => all.some(x => x.id === e.id)).length;
+  const nIdeas = incoming.filter(e => e.kind !== 'problem').length, nProblems = incoming.length - nIdeas;
+  if (!confirm(`Import ${nIdeas} idea(s) and ${nProblems} problem(s)?${clashes ? `\n\n${clashes} already exist here and will be replaced by the backup copy.` : ''}`)) return;
   try {
     for (const e of incoming) {
       await state.store.save(e);
-      state.entries = state.entries.filter(x => x.id !== e.id);
-      state.entries.push(e);
+      const key = e.kind === 'problem' ? 'problems' : 'entries';
+      state[key] = state[key].filter(x => x.id !== e.id);
+      state[key].push(e);
     }
   } catch (err) { toast(`Import stopped: ${err.message}`, 'error', 6000); }
-  state.current = incoming[0];
+  state.current = state.entries.find(e => incoming.includes(e)) || state.current;
   writeSheet();
   go('ideas');
-  toast(`Imported ${incoming.length} idea(s)`, 'ok');
+  toast(`Imported ${nIdeas} idea(s) and ${nProblems} problem(s)`, 'ok');
 }
 
 // ------------------------------------------------------------------ boot
@@ -494,10 +605,17 @@ async function importBackup(file) {
 async function start(store) {
   state.store = store;
   $('storage-label').textContent = `Saved in: ${store.label}`;
-  state.entries = await store.list();
+  const all = await store.list();
+  state.entries = all.filter(e => e.kind !== 'problem');
+  state.problems = all.filter(e => e.kind === 'problem');
   state.current = sortedEntries()[0] || newEntry();
   $('app').hidden = false;
-  go('overview');
+  const hash = location.hash.replace('#', '');
+  if (hash) history.replaceState(null, '', location.pathname);
+  if (hash === 'backlog') go('backlog');
+  else if (hash === 'new') { state.current = newEntry(); go('overview'); }
+  else if (!state.entries.length && !state.problems.length) go('start');
+  else go('overview');
 }
 
 async function init() {

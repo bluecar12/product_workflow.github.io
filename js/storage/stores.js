@@ -1,5 +1,6 @@
 // Local storage for questionnaire entries. Nothing here touches the network.
-//   Folder mode  : <your folder>/ideas/<id>.json, plus <your folder>/product-ideas.xlsx (kept up to date)
+//   Folder mode  : <your folder>/ideas/<id>.json, <your folder>/problems/<id>.json,
+//                  plus <your folder>/product-ideas.xlsx (kept up to date)
 //   Browser mode : IndexedDB in this browser profile
 // Both adapters: kind, label, open(), list(), save(entry), remove(id), writeSpreadsheet(bytes)
 
@@ -8,6 +9,7 @@ import { idbGetAll, idbPut, idbDelete, kv } from './idb.js';
 const MODE_KEY = 'pw.storageMode';
 const HANDLE_KEY = 'dirHandle';
 const SUBDIR = 'ideas';
+const PROBLEM_SUBDIR = 'problems';
 export const SPREADSHEET_NAME = 'product-ideas.xlsx';
 export const ENTRY_FORMAT = 'product-workflow/idea@1';
 
@@ -39,6 +41,7 @@ export function normalizeEntry(raw) {
   const now = new Date().toISOString();
   return {
     format: ENTRY_FORMAT,
+    kind: raw.kind === 'problem' ? 'problem' : 'idea',
     id,
     title: String(raw.title ?? '').slice(0, 200),
     answers,
@@ -120,6 +123,7 @@ export class FsStore {
   async open() {
     await this.ensurePermission(false);
     this.sub = await this.dir.getDirectoryHandle(SUBDIR, { create: true });
+    this.psub = await this.dir.getDirectoryHandle(PROBLEM_SUBDIR, { create: true });
     rememberMode('fs');
   }
 
@@ -137,15 +141,18 @@ export class FsStore {
 
   async list() {
     const out = [];
-    for await (const [name, h] of this.sub.entries()) {
-      if (h.kind !== 'file' || !name.endsWith('.json')) continue;
-      try { out.push(normalizeEntry(JSON.parse(await (await h.getFile()).text()))); } catch { /* skip unreadable */ }
+    for (const [dir, kind] of [[this.sub, 'idea'], [this.psub, 'problem']]) {
+      for await (const [name, h] of dir.entries()) {
+        if (h.kind !== 'file' || !name.endsWith('.json')) continue;
+        try { out.push(normalizeEntry({ kind, ...JSON.parse(await (await h.getFile()).text()) })); } catch { /* skip unreadable */ }
+      }
     }
     return out;
   }
 
   save(entry) {
-    return this.enqueue(() => this.write(`${entry.id}.json`, JSON.stringify(entry, null, 2) + '\n'));
+    const dir = entry.kind === 'problem' ? this.psub : this.sub;
+    return this.enqueue(() => this.write(`${entry.id}.json`, JSON.stringify(entry, null, 2) + '\n', dir));
   }
 
   /** Keep product-ideas.xlsx in the chosen folder up to date. */
@@ -155,8 +162,8 @@ export class FsStore {
 
   remove(id) {
     return this.enqueue(async () => {
-      for (const n of [`${id}.json`]) {
-        try { await this.sub.removeEntry(n); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+      for (const dir of [this.sub, this.psub]) {
+        try { await dir.removeEntry(`${id}.json`); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
       }
     });
   }

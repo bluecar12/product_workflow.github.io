@@ -2,6 +2,7 @@
 
 import { STEPS, SCORECARD, MOTIONS } from './workflow.js';
 import { buildXlsx } from './xlsx.js';
+import { signal, lastReviewed, reviewDue, problemStatus } from './backlog.js';
 
 export const val = (entry, group, key) => {
   const v = entry.answers[group]?.[key];
@@ -46,14 +47,28 @@ export function scorecardSummary(entry) {
   return { gPass, gFail, gTotal, sSum, sCount, sTotal, avg: sCount ? Math.round((sSum / sCount) * 10) / 10 : null };
 }
 
+/** Per-category results, in scorecard order. */
+export function scorecardByCategory(entry) {
+  const cats = [];
+  for (const q of SCORECARD) {
+    let c = cats.find(x => x.category === q.category);
+    if (!c) { c = { category: q.category, gPass: 0, gFail: 0, gTotal: 0, sSum: 0, sCount: 0, sTotal: 0 }; cats.push(c); }
+    const v = val(entry, 'score', q.id);
+    if (q.type === 'gate') { c.gTotal++; if (v === 'pass') c.gPass++; else if (v === 'fail') c.gFail++; }
+    else { c.sTotal++; const n = Number(v); if (n >= 1 && n <= 5) { c.sSum += n; c.sCount++; } }
+  }
+  for (const c of cats) c.avg = c.sCount ? Math.round((c.sSum / c.sCount) * 10) / 10 : null;
+  return cats;
+}
+
 export function ideaName(entry) {
   return entry.title.trim() || `Untitled idea (${new Date(entry.createdAt).toLocaleDateString()})`;
 }
 
 const dateOnly = iso => (iso ? String(iso).slice(0, 10) : '');
 
-/** Build the workbook: one summary row per idea, plus every answer in long form. */
-export function ideasWorkbook(entries) {
+/** Build the workbook: one summary row per idea, every answer, quick scorecard results and the problem backlog. */
+export function ideasWorkbook(entries, problems = []) {
   const sorted = [...entries].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const gated = STEPS.filter(s => s.gate.length);
 
@@ -78,9 +93,10 @@ export function ideasWorkbook(entries) {
       { header: 'Stop date', width: 12 },
       { header: 'Paying customers', width: 12 },
       { header: 'Retention trend', width: 18 },
-      { header: 'Scorecard gates (pass / fail / total)', width: 18 },
-      { header: 'Scorecard average (1–5)', width: 12 },
+      { header: 'Quick scorecard: pass / fail / total', width: 18 },
+      { header: 'Quick scorecard: average (1–5)', width: 14 },
       { header: 'Kill reason', width: 30 },
+      { header: 'From backlog problem', width: 30 },
       { header: 'Created', width: 11 },
       { header: 'Updated', width: 11 },
     ],
@@ -110,6 +126,7 @@ export function ideasWorkbook(entries) {
         sc.gPass + sc.gFail ? `${sc.gPass} / ${sc.gFail} / ${sc.gTotal}` : '',
         sc.avg ?? '',
         val(e, 'status', 'state') === 'killed' ? val(e, 'status', 'reason') : '',
+        (problems.find(p => p.id === val(e, 'origin', 'problem')) || {}).title || '',
         dateOnly(e.createdAt),
         dateOnly(e.updatedAt),
       ];
@@ -140,17 +157,42 @@ export function ideasWorkbook(entries) {
     });
   }
 
-  const score = { name: 'Scorecard', columns: [
+  const score = { name: 'Quick scorecard', columns: [
     { header: 'Idea', width: 26 }, { header: '#', width: 5 }, { header: 'Category', width: 14 },
-    { header: 'Question', width: 60 }, { header: 'Type', width: 8 }, { header: 'Result', width: 9 },
+    { header: 'Question', width: 60 }, { header: 'Type', width: 11 }, { header: 'Result', width: 9 },
   ], rows: [] };
   for (const e of sorted) {
     for (const q of SCORECARD) {
       const v = val(e, 'score', q.id);
       if (!v) continue;
-      score.rows.push([ideaName(e), q.n, q.category, q.question, q.type === 'gate' ? 'Gate' : 'Scored', q.type === 'gate' ? (v === 'pass' ? 'Pass' : 'Fail') : Number(v)]);
+      score.rows.push([ideaName(e), q.n, q.category, q.question, q.type === 'gate' ? 'Pass / Fail' : '1–5', q.type === 'gate' ? (v === 'pass' ? 'Pass' : 'Fail') : Number(v)]);
     }
   }
 
-  return buildXlsx([summary, answers, score]);
+  const byId = id => entries.find(e => e.id === id);
+  const pval = (p, g, k) => { const v = p.answers[g]?.[k]; return v === undefined || v === null ? '' : String(v); };
+  const backlog = { name: 'Problem backlog', columns: [
+    { header: 'Problem', width: 40 }, { header: 'Signal (2–12)', width: 10 }, { header: 'Status', width: 15 },
+    { header: 'Who had it', width: 22 }, { header: 'Trying to do', width: 28 }, { header: 'Workaround today', width: 28 },
+    { header: 'Source', width: 22 }, { header: 'Industry', width: 18 },
+    { header: 'How often (1–5)', width: 10 }, { header: 'How painful (1–5)', width: 10 },
+    { header: 'Raised unprompted', width: 10 }, { header: 'Already paid for', width: 10 },
+    { header: 'Evaluated as idea', width: 26 }, { header: 'Notes', width: 40 },
+    { header: 'Noted', width: 11 }, { header: 'Last reviewed', width: 11 }, { header: 'Review due', width: 9 },
+  ], rows: [...problems]
+    .sort((a, b) => (signal(b) ?? -1) - (signal(a) ?? -1) || b.updatedAt.localeCompare(a.updatedAt))
+    .map(p => {
+      const idea = byId(pval(p, 'status', 'idea'));
+      const num = k => { const n = Number(pval(p, 'r', k)); return n >= 1 && n <= 5 ? n : ''; };
+      return [
+        p.title, signal(p) ?? '', problemStatus(p, byId),
+        pval(p, 'p', 'who'), pval(p, 'p', 'trying'), pval(p, 'p', 'workaround'),
+        pval(p, 'p', 'source'), pval(p, 'p', 'industry'),
+        num('frequency'), num('severity'), pval(p, 'r', 'unprompted'), pval(p, 'r', 'paying'),
+        idea ? ideaName(idea) : '', pval(p, 'p', 'notes'),
+        dateOnly(p.createdAt), lastReviewed(p), reviewDue(p) ? 'Yes' : '',
+      ];
+    }) };
+
+  return buildXlsx([summary, answers, score, backlog]);
 }

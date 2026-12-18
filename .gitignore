@@ -3,6 +3,7 @@
 
 # Ideas and the spreadsheet the app saves when you choose a folder
 ideas/
+problems/
 product-ideas*.xlsx
 
 # Backups

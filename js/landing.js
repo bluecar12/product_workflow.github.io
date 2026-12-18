@@ -46,7 +46,9 @@ async function init() {
     const r = await reopenStore();
     if (r.store) {
       showStatus(`✔ You’re set up. Ideas are saved in: ${r.store.label}.`, [
-        h('a', { class: 'btn primary', href: NEXT }, 'Continue to the workflow →'),
+        h('a', { class: 'btn primary', href: `${NEXT}#backlog` }, 'Find a new problem →'),
+        h('a', { class: 'btn primary', href: `${NEXT}#new` }, 'Evaluate a problem I have →'),
+        h('a', { class: 'btn', href: NEXT }, 'Continue where I left off'),
       ]);
     } else if (r.needsReconnect) {
       showStatus(`Your browser needs permission to use “${r.needsReconnect.dir.name}” again.`, [
