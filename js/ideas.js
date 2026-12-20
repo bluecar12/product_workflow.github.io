@@ -1,6 +1,6 @@
 // Progress calculations and the "Product ideas" spreadsheet.
 
-import { STEPS, SCORECARD, MOTIONS } from './workflow.js';
+import { STEPS, SCORECARD, MOTIONS, motionDisplay, fundingDisplay } from './workflow.js';
 import { buildXlsx } from './xlsx.js';
 import { signal, lastReviewed, reviewDue, problemStatus } from './backlog.js';
 
@@ -9,9 +9,25 @@ export const val = (entry, group, key) => {
   return v === undefined || v === null ? '' : String(v);
 };
 
+/** The steps a big gate checks automatically: every earlier step that has a gate. */
+export function priorGatedSteps(step) {
+  if (!step.bigGate) return [];
+  return STEPS.slice(0, STEPS.indexOf(step)).filter(s => s.gate.length);
+}
+
+/** Where a gate item's tick is stored: [group, key]. Items keep their key when moved between steps. */
+export function gateKey(step, g, i) {
+  return [g.store || `g_${step.id}`, g.id || `g${i}`];
+}
+
 export function gateProgress(entry, step) {
-  const total = step.gate.length;
-  const done = step.gate.filter((_, i) => val(entry, `g_${step.id}`, `g${i}`) === '1').length;
+  let total = step.gate.length;
+  let done = step.gate.filter((g, i) => val(entry, ...gateKey(step, g, i)) === '1').length;
+  // A big gate also requires every earlier gate to be passed (ticked automatically).
+  for (const prior of priorGatedSteps(step)) {
+    total++;
+    if (gateProgress(entry, prior).passed) done++;
+  }
   return { done, total, passed: total > 0 && done === total };
 }
 
@@ -84,12 +100,12 @@ export function ideasWorkbook(entries, problems = []) {
       { header: 'Next problem (A → B)', width: 36 },
       { header: 'Problem (one sentence)', width: 40 },
       { header: 'Customer', width: 36 },
+      { header: 'Industry / sector', width: 30 },
       { header: 'Why now', width: 36 },
-      { header: 'Motion', width: 22 },
+      { header: 'Sales model', width: 22 },
       { header: 'Funding', width: 22 },
       { header: 'Public / private', width: 22 },
       { header: 'First-release wedge', width: 36 },
-      { header: 'Decision maker', width: 18 },
       { header: 'Stop date', width: 12 },
       { header: 'Paying customers', width: 12 },
       { header: 'Retention trend', width: 18 },
@@ -114,12 +130,12 @@ export function ideasWorkbook(entries, problems = []) {
         val(e, 'ov', 'next_problem'),
         val(e, 's2', 'chosen'),
         val(e, 's3', 'customer'),
+        val(e, 's1', 'industry'),
         val(e, 's1', 'why_now'),
-        val(e, 's5', 'motion'),
-        val(e, 's4', 'funding'),
+        motionDisplay(val(e, 's5', 'motion')),
+        fundingDisplay(val(e, 's4', 'funding')),
         val(e, 's4', 'visibility'),
         val(e, 's5', 'wedge'),
-        val(e, 's5', 'decision_maker'),
         val(e, 's6', 'stop_date'),
         val(e, 's8', 'customer_count'),
         val(e, 's9', 'retention_trend'),
@@ -146,13 +162,16 @@ export function ideasWorkbook(entries, problems = []) {
       for (const sec of s.sections) {
         for (const f of sec.fields) {
           let a;
-          if (f.type === 'checklist') a = f.items.filter((_, i) => val(e, s.id, `${f.id}__${i}`) === '1').join('\n');
-          else a = val(e, s.id, f.id);
+          const g = f.store || s.id;
+          if (f.type === 'checklist') a = f.items.filter((_, i) => val(e, g, `${f.id}__${i}`) === '1').join('\n');
+          else a = val(e, g, f.id);
+          if (f.id === 'motion') a = motionDisplay(a);
+          if (f.id === 'funding') a = fundingDisplay(a);
           if (a) answers.rows.push([name, `Step ${si + 1}: ${s.title}`, sec.title, f.label, a]);
         }
       }
       s.gate.forEach((g, gi) => {
-        if (val(e, `g_${s.id}`, `g${gi}`) === '1') answers.rows.push([name, `Step ${si + 1}: ${s.title}`, 'Gate', g.text, '✔ True']);
+        if (val(e, ...gateKey(s, g, gi)) === '1') answers.rows.push([name, `Step ${si + 1}: ${s.title}`, 'Gate', g.text, '✔ True']);
       });
     });
   }
@@ -173,7 +192,7 @@ export function ideasWorkbook(entries, problems = []) {
   const pval = (p, g, k) => { const v = p.answers[g]?.[k]; return v === undefined || v === null ? '' : String(v); };
   const backlog = { name: 'Problem backlog', columns: [
     { header: 'Problem', width: 40 }, { header: 'Signal (2–12)', width: 10 }, { header: 'Status', width: 15 },
-    { header: 'Who had it', width: 22 }, { header: 'Trying to do', width: 28 }, { header: 'Workaround today', width: 28 },
+    { header: 'Who had it', width: 22 }, { header: 'Trying to do', width: 28 }, { header: 'Workaround today', width: 28 }, { header: 'Existing solutions', width: 28 },
     { header: 'Source', width: 22 }, { header: 'Industry', width: 18 },
     { header: 'How often (1–5)', width: 10 }, { header: 'How painful (1–5)', width: 10 },
     { header: 'Raised unprompted', width: 10 }, { header: 'Already paid for', width: 10 },
@@ -186,7 +205,7 @@ export function ideasWorkbook(entries, problems = []) {
       const num = k => { const n = Number(pval(p, 'r', k)); return n >= 1 && n <= 5 ? n : ''; };
       return [
         p.title, signal(p) ?? '', problemStatus(p, byId),
-        pval(p, 'p', 'who'), pval(p, 'p', 'trying'), pval(p, 'p', 'workaround'),
+        pval(p, 'p', 'who'), pval(p, 'p', 'trying'), pval(p, 'p', 'workaround'), pval(p, 'p', 'existing'),
         pval(p, 'p', 'source'), pval(p, 'p', 'industry'),
         num('frequency'), num('severity'), pval(p, 'r', 'unprompted'), pval(p, 'r', 'paying'),
         idea ? ideaName(idea) : '', pval(p, 'p', 'notes'),

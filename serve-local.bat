@@ -1,5 +1,5 @@
 @echo off
-rem Serve Product Workflow on http://localhost:8000 so you can edit and refresh without pushing.
+rem Serve Product Evaluation Tool on http://localhost:8000 so you can edit and refresh without pushing.
 rem Only this computer can reach it (bound to 127.0.0.1). Close this window to stop.
 cd /d "%~dp0"
 set PORT=8000

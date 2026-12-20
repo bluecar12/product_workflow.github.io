@@ -3,8 +3,8 @@
 
 import { h, uid, debounce, toast, downloadBlob, todayISO } from './util.js';
 import { reopenStore, normalizeEntry, ENTRY_FORMAT, SPREADSHEET_NAME } from './storage/stores.js';
-import { PRINCIPLES, STEPS, TRACKS, FUNDING_TRACKS, fundingTrackFor, MOTIONS, SCORECARD, TRUISMS } from './workflow.js';
-import { val, gateProgress, currentStepIndex, gatesPassed, motionOf, statusOf, scorecardSummary, scorecardByCategory, ideaName, ideasWorkbook } from './ideas.js';
+import { PRINCIPLES, STEPS, TRACKS, fundingDisplay, MOTIONS, motionDisplay, SCORECARD, TRUISMS } from './workflow.js';
+import { val, gateKey, gateProgress, priorGatedSteps, currentStepIndex, gatesPassed, motionOf, statusOf, scorecardSummary, scorecardByCategory, ideaName, ideasWorkbook } from './ideas.js';
 import { registerServiceWorker } from './sw-register.js';
 import { backlogView } from './backlog.js';
 import { readingView, readingCounts } from './reading.js';
@@ -85,6 +85,7 @@ function evaluateProblem(p) {
   const idea = newEntry();
   idea.title = p.title;
   idea.answers.s2 = { chosen: p.title };
+  if (p.answers.p?.industry) idea.answers.s1 = { industry: p.answers.p.industry };
   idea.answers.origin = { problem: p.id };
   state.entries.push(idea);
   state.current = idea;
@@ -131,6 +132,8 @@ function renderNav() {
   const list = sortedEntries();
   if (!list.includes(e)) list.unshift(e);
   const cur = currentStepIndex(e);
+  const bigIdx = STEPS.findIndex(s => s.bigGate);
+  const bigPassed = bigIdx === -1 || gateProgress(e, STEPS[bigIdx]).passed;
 
   const item = (view, label, extra, cls = '') => h('button', {
     type: 'button', class: `nav-item ${cls}${state.view === view ? ' active' : ''}`, onclick: () => go(view),
@@ -138,9 +141,9 @@ function renderNav() {
 
   const activeProblems = state.problems.filter(p => p.answers.status?.state !== 'archived').length;
   fill(nav, [
-    h('div', { class: 'nav-group small muted first' }, 'Find'),
+    h('div', { class: 'nav-group small muted first' }, 'Find problems'),
     item('backlog', 'Problem backlog', h('span', { class: 'nav-mark' }, activeProblems ? String(activeProblems) : '')),
-    h('div', { class: 'nav-group small muted' }, 'Evaluate'),
+    h('div', { class: 'nav-group small muted' }, 'Find solutions'),
     h('div', { class: 'nav-idea' },
       h('label', { class: 'small muted', for: 'idea-select' }, 'Product idea'),
       h('select', { id: 'idea-select', class: 'input', onchange: ev => openEntry(ev.target.value) },
@@ -148,17 +151,18 @@ function renderNav() {
       h('button', { class: 'btn small block', type: 'button', onclick: () => { save.flush(); state.current = newEntry(); go('overview'); requestAnimationFrame(() => $('idea-title')?.focus()); } }, '+ New idea'),
     ),
     item('overview', 'Overview'),
-    item('scorecard', 'Quick scorecard', h('span', { class: 'nav-mark' }, scoreMark(e))),
     h('div', { class: 'nav-group small muted' }, 'Steps'),
     STEPS.map((s, i) => {
       const p = gateProgress(e, s);
       const mark = !s.gate.length ? (i === cur ? '●' : '') : p.passed ? '✔' : p.done ? `${p.done}/${p.total}` : '';
-      return item(s.id, `${i + 1}. ${s.title}`, h('span', { class: `nav-mark${p.passed ? ' ok' : ''}` }, mark), i > cur ? 'ahead' : '');
+      return item(s.id, `${i + 1}. ${s.title}`, h('span', { class: `nav-mark${p.passed ? ' ok' : ''}` }, mark), i > bigIdx && !bigPassed ? 'ahead' : '');
     }),
-    h('div', { class: 'nav-group small muted' }, 'Output'),
-    item('ideas', 'All ideas (spreadsheet)', h('span', { class: 'nav-mark' }, String(state.entries.length))),
     h('div', { class: 'nav-group small muted' }, 'Appendix'),
+    item('scorecard', 'Quick scorecard', h('span', { class: 'nav-mark' }, scoreMark(e))),
     item('reading', 'Reading list', h('span', { class: 'nav-mark' }, (() => { const c = readingCounts(); return c.read ? `${c.read}/${c.total}` : ''; })())),
+    h('div', { class: 'nav-bottom' },
+      h('div', { class: 'nav-group small muted' }, 'Output'),
+      item('ideas', 'Export to spreadsheet', h('span', { class: 'nav-mark' }, String(state.entries.length)))),
   ]);
 }
 
@@ -226,7 +230,7 @@ function killedBanner(e) {
 function killIdea() {
   const e = state.current;
   const step = STEPS[currentStepIndex(e)];
-  const reason = prompt(`Kill “${ideaName(e)}”?\n\nWhat does the data say? (This goes in the spreadsheet.)`, '');
+  const reason = prompt(`Kill “${ideaName(e)}”?\n\nWhy are you killing this idea? (This goes in the spreadsheet.)`, '');
   if (reason === null) return;
   const s = (e.answers.status ||= {});
   s.state = 'killed';
@@ -267,7 +271,9 @@ function overviewView() {
     ),
     h('section', { class: 'card' },
       h('h2', null, 'How to use this playbook'),
-      h('ul', { class: 'principles' }, PRINCIPLES.map(([a, b]) => h('li', null, h('strong', null, a), ' ', b))),
+      PRINCIPLES.map(g => h('div', { class: 'principles-group' },
+        h('h3', { class: 'group-title' }, g.title),
+        h('ol', { class: 'principles-grid' }, g.tips.map(([t, d]) => h('li', null, h('h4', null, t), h('p', null, d)))))),
     ),
     h('section', { class: 'card' },
       h('h2', null, 'Think A → B, with Z in view'),
@@ -278,11 +284,11 @@ function overviewView() {
     h('section', { class: 'card' },
       h('h2', null, 'Your forks'),
       h('dl', { class: 'forks' },
-        forkRow('Go-to-market motion', val(e, 's5', 'motion'), 's5'),
-        forkRow('Funding', val(e, 's4', 'funding'), 's4'),
+        forkRow('Sales model', motionDisplay(val(e, 's5', 'motion')), 's3'),
+        forkRow('Funding', fundingDisplay(val(e, 's4', 'funding')), 's4'),
         forkRow('Build in public or private', val(e, 's4', 'visibility'), 's4'),
       ),
-      motion ? null : h('p', { class: 'small muted' }, 'Until you choose a motion in Step 5, steps with a fork show the advice for both tracks.'),
+      motion ? null : h('p', { class: 'small muted' }, 'Until you choose a sales model in Step 3, steps with a fork show the advice for both tracks.'),
     ),
     h('p', { class: 'truism' }, `“${truism}”`),
     backupFooter(),
@@ -315,26 +321,31 @@ function adviceBox(title, points, note) {
   );
 }
 
+// Returns { motion: [...], funding: [...] } so each part can sit next to the section it belongs to.
 function forkAdvice(step) {
   const out = [];
+  const fund = [];
   const e = state.current;
   if (step.fork === 'motion' || step.id === 's4') {
     const m = motionOf(e);
     const key = step.id;
-    const tracks = m ? [m.track] : ['A', 'B'];
+    const tracks = m ? m.tracks : ['A', 'B'];
     const boxes = tracks.map(t => TRACKS[t][key] ? adviceBox(TRACKS[t].name, TRACKS[t][key], m?.note) : null).filter(Boolean);
     if (boxes.length) {
       out.push(h('div', { class: 'fork-head small' },
         h('span', { class: 'fork-badge' }, '⑂ Fork'),
-        m ? ` Showing advice for ${m.label}.` : ` Choose your motion ${step.id === 's5' ? 'below' : 'in Step 5'} to see only your track. Showing both for now.`));
+        m ? ` Showing advice for ${m.name} (${m.tag}).` : ` Choose your sales model ${step.id === 's3' ? 'above' : 'in Step 3'} to see only your track. Showing both for now.`));
       out.push(h('div', { class: `advice-grid${boxes.length > 1 ? ' two' : ''}` }, boxes));
     }
   }
-  if (step.fork === 'funding') {
-    const ft = fundingTrackFor(val(e, 's4', 'funding'));
-    if (ft) out.push(adviceBox(`Funding track: ${FUNDING_TRACKS[ft].name}`, FUNDING_TRACKS[ft].points));
-  }
-  return out;
+  return { motion: out, funding: fund };
+}
+
+// Track boxes for one section (sec.trackAdvice = { key, suffix }), shown just above it.
+function sectionTrackAdvice(ta) {
+  const m = motionOf(state.current);
+  const boxes = (m ? m.tracks : ['A', 'B']).map(t => TRACKS[t][ta.key] ? adviceBox(TRACKS[t].name + (ta.suffix || ''), TRACKS[t][ta.key]) : null).filter(Boolean);
+  return boxes.length ? h('div', { class: `advice-grid${boxes.length > 1 ? ' two' : ''}` }, boxes) : null;
 }
 
 function compareTable() {
@@ -359,21 +370,48 @@ function stepView(i) {
   const p = gateProgress(e, step);
   const motion = motionOf(e);
 
-  const sections = step.sections.map(sec => h('section', { class: 'card' },
+  const anchor = t => `sec-${String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  // adviceAfter / adviceBefore: true places all fork advice after (or before) that section; 'motion' or 'funding' places just that part.
+  const fa = forkAdvice(step);
+  const part = k => (k === true ? [...fa.motion, ...fa.funding] : fa[k] || []);
+  const placed = new Set(step.sections.flatMap(sec => [sec.adviceBefore, sec.adviceAfter].flatMap(k => (k === true ? ['motion', 'funding'] : k ? [k] : []))));
+  const advice = ['motion', 'funding'].filter(k => !placed.has(k)).flatMap(k => fa[k]);
+  const sections = step.sections.map(sec => [sec.adviceBefore ? part(sec.adviceBefore) : null, sec.trackAdvice ? sectionTrackAdvice(sec.trackAdvice) : null, h('section', { class: 'card', id: anchor(sec.title) },
     h('h2', null, sec.title, sec.badge ? h('span', { class: 'badge-extra' }, sec.badge) : null),
-    sec.guidance ? h('p', { class: 'guidance' }, sec.guidance) : null,
+    sec.guidance ? h('p', { class: 'guidance' }, sec.guidance,
+      sec.jump ? [' ', h('button', { class: 'linkish', type: 'button', onclick: () => document.getElementById(anchor(sec.jump.to))?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, sec.jump.label)] : null,
+      sec.link ? [' ', h('button', { class: 'linkish', type: 'button', onclick: () => go(sec.link.step) }, sec.link.label)] : null) : null,
+    sec.link && motion ? h('p', { class: 'small' }, 'Your sales model: ', h('strong', null, `${motion.name} (${motion.tag})`)) : null,
+    sec.howto ? h('ol', { class: 'howto' }, sec.howto.map(t => h('li', null, t))) : null,
     sec.compare ? compareTable() : null,
-    sec.fields.map(f => fieldControl(step.id, f)),
+    sec.fields.map(f => fieldControl(f.store || step.id, f)),
     sec.compare && motion?.note ? h('p', { class: 'small note' }, motion.note) : null,
-  ));
+  ), sec.adviceAfter ? part(sec.adviceAfter) : null]);
 
-  const gate = step.gate.length ? h('section', { class: `card gate${p.passed ? ' passed' : ''}`, id: 'gate' },
-    h('h2', null, p.passed ? '✅ Gate passed' : '✅ Gate to proceed'),
-    h('p', { class: 'small muted' }, 'Don’t move on until every item is true. If the gate fails, go back a step or kill the idea.'),
+  const big = !!step.bigGate;
+  const bigIdx = STEPS.findIndex(s => s.bigGate);
+  const bigPassed = bigIdx === -1 || gateProgress(e, STEPS[bigIdx]).passed;
+  const gate = step.gate.length ? h('section', { class: `card gate${big ? ' big' : ''}${p.passed ? ' passed' : ''}`, id: 'gate' },
+    h('h2', null, p.passed ? (big ? '✅ Big gate passed' : '✅ Gate passed') : (big ? '🚦 The big gate' : '✅ Gate')),
+    h('p', { class: 'small muted' }, big
+      ? 'This is the one that matters most. Don’t spend money validating or building until every item is true. If it fails, go back a step or kill the idea.'
+      : 'Tick each item once it’s true. It’s fine to move back and forth between steps and finish this later.'),
+    big ? h('div', { class: 'prior-gates' },
+      h('div', { class: 'gate-sub small' }, 'To get here, you’ve passed… (ticks itself)'),
+      priorGatedSteps(step).map(ps => {
+        const pp = gateProgress(e, ps);
+        const n = STEPS.indexOf(ps) + 1;
+        return h('div', { class: `prior-item${pp.passed ? ' ok' : ''}` },
+          h('span', { class: 'prior-mark', 'aria-hidden': 'true' }, pp.passed ? '✔' : ''),
+          h('span', { class: 'prior-label' }, `Step ${n}: ${ps.title}`),
+          h('span', { class: 'small muted' }, pp.passed ? 'Gate passed' : `${pp.done} of ${pp.total} ticked`),
+          pp.passed ? null : h('button', { class: 'linkish small', type: 'button', onclick: () => go(ps.id) }, `Go to Step ${n}`));
+      }),
+      h('div', { class: 'gate-sub small' }, 'And for this step:')) : null,
     step.gate.map((g, gi) => h('label', { class: 'gate-item' },
       h('input', {
-        type: 'checkbox', checked: val(e, `g_${step.id}`, `g${gi}`) === '1',
-        onchange: ev => { set(`g_${step.id}`, `g${gi}`, ev.target.checked ? '1' : ''); renderMain(); },
+        type: 'checkbox', checked: val(e, ...gateKey(step, g, gi)) === '1',
+        onchange: ev => { set(...gateKey(step, g, gi), ev.target.checked ? '1' : ''); renderMain(); },
       }),
       h('span', null, g.text),
     )),
@@ -386,20 +424,20 @@ function stepView(i) {
       h('h1', null, step.title),
     ),
     killedBanner(e),
-    i > cur && prev ? h('div', { class: 'banner' },
-      `Step ${cur + 1}’s gate isn’t passed yet. The playbook says don’t move on until it is. `,
-      h('button', { class: 'linkish', type: 'button', onclick: () => go(STEPS[cur].id) }, `Go to Step ${cur + 1}`)) : null,
-    ...forkAdvice(step),
-    ...sections,
+    i > bigIdx && !bigPassed ? h('div', { class: 'banner' },
+      `Step ${bigIdx + 1}, the conviction check, isn’t passed yet. It’s the big gate: pass it before you spend money validating or building. `,
+      h('button', { class: 'linkish', type: 'button', onclick: () => go(STEPS[bigIdx].id) }, `Go to Step ${bigIdx + 1}`)) : null,
+    advice.length ? advice : null,
+    sections,
     gate,
     h('div', { class: 'step-nav' },
       prev ? h('button', { class: 'btn', type: 'button', onclick: () => go(prev.id) }, `← Step ${i}`) : h('button', { class: 'btn', type: 'button', onclick: () => go('overview') }, '← Overview'),
       h('span', { class: 'spacer' }),
       val(e, 'status', 'state') !== 'killed' ? h('button', { class: 'btn danger', type: 'button', onclick: killIdea }, 'Kill this idea') : null,
       next ? h('button', {
-        class: `btn ${p.passed || !step.gate.length ? 'primary' : ''}`, type: 'button', onclick: () => go(next.id),
-        title: p.passed ? '' : 'The gate isn’t passed yet',
-      }, p.passed || !step.gate.length ? `Step ${i + 2}: ${next.title} →` : `Continue to Step ${i + 2} anyway →`) : null,
+        class: `btn ${big && !p.passed ? '' : 'primary'}`, type: 'button', onclick: () => go(next.id),
+        title: big && !p.passed ? 'The big gate isn’t passed yet' : '',
+      }, big && !p.passed ? `Continue to Step ${i + 2} anyway →` : `Step ${i + 2}: ${next.title} →`) : null,
     ),
   ];
 }
@@ -435,7 +473,11 @@ function fieldControl(group, f) {
               if (f.id === 'motion' || f.id === 'funding') renderMain(); // fork advice changes
             },
           }),
-          h('span', null, opt))))),
+          f.optionInfo?.[opt]
+            ? h('span', { class: 'opt-rich' },
+              h('span', { class: 'opt-name' }, f.optionInfo[opt].name, f.optionInfo[opt].tag ? h('span', { class: 'track-tag' }, f.optionInfo[opt].tag) : null),
+              h('span', { class: 'opt-desc' }, f.optionInfo[opt].desc))
+            : h('span', null, f.optionLabels?.[opt] || opt))))),
       warn,
     );
   }
@@ -491,7 +533,7 @@ function scorecardView() {
   }
   paint();
   return [
-    h('div', { class: 'step-head' }, h('div', { class: 'small muted' }, 'Quick analysis'), h('h1', null, 'Product Idea Quick Scorecard')),
+    h('div', { class: 'step-head' }, h('div', { class: 'small muted' }, 'Appendix'), h('h1', null, 'Product Idea Quick Scorecard')),
     h('p', { class: 'muted' }, 'A fast, rough read on an idea. Answer yes/no questions with Pass or Fail. Rate the rest from 1 to 5; each shows what 1 and 5 mean, and 5 is always the best case for you.'),
     h('section', { class: 'card' }, summary, h('details', { class: 'cat-details', open: true }, h('summary', { class: 'small muted' }, 'By category'), byCat)),
     h('section', { class: 'card flush' }, h('table', { class: 'scorecard' }, h('tbody', null, rows))),
@@ -510,7 +552,7 @@ function ideasView() {
   const list = sortedEntries();
   const fsMode = state.store.kind === 'fs';
   return [
-    h('div', { class: 'step-head' }, h('h1', null, 'All product ideas')),
+    h('div', { class: 'step-head' }, h('h1', null, 'Export to spreadsheet')),
     h('section', { class: 'card' },
       h('p', null, 'Every idea you evaluate is one row in the spreadsheet. It also has sheets for all answers, quick scorecard results and your problem backlog.'),
       fsMode ? h('p', { class: 'small muted' }, `It’s also kept up to date automatically as ${SPREADSHEET_NAME} in your folder.`) : null,
@@ -518,7 +560,7 @@ function ideasView() {
     ),
     list.length ? h('section', { class: 'card flush scroll' },
       h('table', { class: 'ideas' },
-        h('thead', null, h('tr', null, ['Idea', 'Status', 'Current step', 'Gates', 'Motion', 'Problem', 'Updated'].map(c => h('th', null, c)))),
+        h('thead', null, h('tr', null, ['Idea', 'Status', 'Current step', 'Gates', 'Sales model', 'Problem', 'Updated'].map(c => h('th', null, c)))),
         h('tbody', null, list.map(e => {
           const cur = currentStepIndex(e);
           const gp = gatesPassed(e);
@@ -527,7 +569,7 @@ function ideasView() {
             h('td', null, h('span', { class: `status ${statusOf(e).toLowerCase()}` }, statusOf(e))),
             h('td', null, `${cur + 1}. ${STEPS[cur].title}`),
             h('td', null, `${gp.passed}/${gp.total}`),
-            h('td', null, val(e, 's5', 'motion') || '—'),
+            h('td', null, motionDisplay(val(e, 's5', 'motion')) || '—'),
             h('td', { class: 'clip' }, val(e, 's2', 'chosen') || '—'),
             h('td', null, new Date(e.updatedAt).toLocaleDateString()),
           );
@@ -569,7 +611,7 @@ function exportBackup() {
   save.flush();
   saveProblems.flush();
   const data = { format: BACKUP_FORMAT, exportedAt: new Date().toISOString(), entries: [...state.entries, ...state.problems] };
-  downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `product-workflow-backup-${todayISO()}.json`);
+  downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `product-evaluation-tool-backup-${todayISO()}.json`);
   toast(`Backup downloaded (${state.entries.length} idea${state.entries.length === 1 ? '' : 's'}, ${state.problems.length} problem${state.problems.length === 1 ? '' : 's'})`, 'ok');
 }
 

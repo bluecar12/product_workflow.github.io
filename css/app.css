@@ -1,4 +1,4 @@
-/* Product Workflow — system fonts only, no external resources. */
+/* Product Evaluation Tool — system fonts only, no external resources. */
 :root {
   --bg: #f4f6f9;
   --surface: #ffffff;
@@ -129,8 +129,9 @@ textarea.input { resize: vertical; line-height: 1.5; }
 .field { margin: 0 0 16px; }
 .field > label, legend { display: block; font-weight: 600; font-size: 15px; margin-bottom: 6px; padding: 0; }
 fieldset { border: 0; margin: 0; padding: 0; }
-.options { display: flex; flex-direction: column; gap: 6px; }
-.option { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.options { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+/* Clickable area hugs the button and its text, not the whole row. */
+.option { display: inline-flex; align-items: flex-start; gap: 8px; cursor: pointer; width: fit-content; max-width: 100%; }
 .option input { margin-top: 5px; }
 .warn { background: var(--warn-bg); color: var(--warn-text); padding: 8px 10px; border-radius: 6px; margin: 8px 0 0; }
 .note { color: var(--muted); }
@@ -249,6 +250,11 @@ h2.inline { display: inline; }
 .where-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; margin-top: 12px; }
 .where-item h3 { margin: 0 0 4px; font-size: 15px; }
 .where-item p { margin: 0; color: var(--muted); font-size: 14.5px; }
+.howto { margin: 4px 0 0; padding-left: 22px; }
+.howto li { margin: 0 0 8px; }
+.where-item ul { margin: 0; padding-left: 18px; font-size: 14.5px; color: var(--muted); }
+.where-item li { margin: 0 0 6px; }
+.where-item li strong { color: var(--text); }
 .filter-row { margin: 4px 0 12px; }
 .chip-btn { font: inherit; font-size: 13.5px; padding: 5px 12px; border-radius: 99px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
 .chip-btn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
@@ -285,3 +291,29 @@ details.problem.archived { opacity: .65; }
 .book input { margin-top: 5px; width: 17px; height: 17px; flex: 0 0 auto; }
 .book-note { display: block; color: var(--muted); font-size: 14.5px; margin-top: 2px; }
 .core-tag { display: inline-block; margin-left: 8px; padding: 0 8px; border-radius: 99px; font-size: 11.5px; font-weight: 600; background: var(--accent); color: var(--accent-text); vertical-align: middle; }
+
+/* ---------- how to use this playbook ---------- */
+.principles-grid { list-style: none; counter-reset: tip; padding: 0; margin: 4px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.principles-grid li { counter-increment: tip; background: var(--surface-2); border-radius: 8px; padding: 12px 14px 12px 44px; position: relative; }
+.principles-grid li::before { content: counter(tip); position: absolute; left: 12px; top: 12px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-text); font-size: 12px; font-weight: 700; }
+.principles-grid h4 { margin: 0 0 3px; font-size: 15px; }
+.principles-grid p { margin: 0; font-size: 14px; color: var(--muted); }
+.principles-group + .principles-group { margin-top: 16px; }
+.group-title { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.nav-group { font-weight: 700; color: var(--text); }
+.nav { display: flex; flex-direction: column; padding-bottom: 0; }
+.nav-bottom { margin-top: auto; position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); padding: 4px 0 12px; }
+@media (max-width: 860px) { .nav-bottom { position: static; } }
+.card[id^="sec-"] { scroll-margin-top: 64px; }
+.gate.big { border-width: 2px; border-color: var(--accent); }
+.gate.big.passed { border-color: var(--ok); }
+.prior-gates { margin: 4px 0 2px; }
+.gate-sub { font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 10px 0 4px; }
+.prior-item { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); }
+.prior-mark { width: 17px; height: 17px; flex: 0 0 auto; border: 1.5px solid var(--border); border-radius: 4px; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.prior-item.ok .prior-mark { background: var(--ok); border-color: var(--ok); color: #fff; }
+.prior-label { flex: 1; }
+.opt-rich { display: flex; flex-direction: column; }
+.opt-name { font-weight: 600; }
+.opt-desc { font-size: 13.5px; color: var(--muted); }
+.track-tag { display: inline-block; margin-left: 8px; padding: 0 8px; border-radius: 99px; font-size: 11.5px; font-weight: 600; background: var(--surface-2); color: var(--accent-2); border: 1px solid var(--border); vertical-align: middle; }

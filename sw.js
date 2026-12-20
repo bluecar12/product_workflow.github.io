@@ -1,7 +1,7 @@
 // Minimal offline service worker: pre-caches the app shell and serves it cache-first.
 // It only ever requests files from this same site. Bump VERSION when you change any file.
 
-const VERSION = 'pw-v18';
+const VERSION = 'pw-v84';
 const ASSETS = [
   './',
   './index.html',

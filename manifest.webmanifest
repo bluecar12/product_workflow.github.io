@@ -1,7 +1,7 @@
 {
-  "name": "Product Workflow",
-  "short_name": "Workflow",
-  "description": "Private, local-first linked document workflow. Runs entirely in your browser.",
+  "name": "Product Evaluation Tool",
+  "short_name": "Evaluation Tool",
+  "description": "Find problems worth solving and evaluate product ideas, one step at a time. Private: runs entirely in your browser.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

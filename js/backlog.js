@@ -14,18 +14,18 @@ export const SOURCES = [
 
 export const REVIEW_DAYS = 30;
 
+// Problem-finding tips, shown together in one box above "Capture a problem".
 export const WHERE_TO_LOOK = [
-  ['Things that frustrate you day to day', 'Small annoyances often point to large markets: if you feel the friction, thousands of others probably do too.'],
-  ['People you have unique connections to', 'A profession, community or industry you know from the inside. What did you complain about in past jobs? What workarounds did you build? What did you wish someone would sell you?'],
-  ['Niche passions you have', 'Good ideas usually come from at least two of these three lists.'],
-  ['Gaps in a growing industry', 'Pick a growing industry, then look where time, money and errors pile up: handoffs between companies or teams, processes run on spreadsheets or paper, work growing faster than headcount, new compliance work nobody has tooled for, and segments too small for big vendors. Read forums, 1–3 star reviews, job postings and conference agendas. Ask AI to role-play operators, buyers and regulators describing their headaches, then confirm with real people.'],
+  ['Your daily frustrations', 'If you feel the friction, others probably do too.'],
+  ['People you know from the inside', 'Past jobs, communities, industries. What did they complain about or work around?'],
+  ['Niche passions', 'The best ideas usually sit where two of these overlap.'],
+  ['Gaps in a growing industry', 'Look where time, money and errors pile up: handoffs, spreadsheets, new compliance work. Read 1–3 star reviews, forums and job posts.'],
 ];
 
 export const CAPTURE_TIPS = [
-  'Write problems down when they happen: who had the problem, what they were trying to do, and what workaround they used.',
-  'Spreadsheets, manual work and paid consultants are signs the problem is real.',
-  'Describe the problem without mentioning a solution or technology. “Interesting to build” and “painful enough to pay for” are different questions.',
-  'You don’t have to work on a problem right away. Let it age, and revisit the list monthly. Problems that keep resurfacing earn a deeper look; ones that fade weren’t worth solving.',
+  'Write it down when it happens: who had it, what they were trying to do, and their workaround.',
+  'Describe the problem, not a solution.',
+  'Let it age and review monthly. Keep the ones that keep coming back.',
 ];
 
 export function newProblem(title = '') {
@@ -89,18 +89,19 @@ export function backlogView(api) {
   list = [...list].sort((a, b) => (signal(b) ?? -1) - (signal(a) ?? -1) || b.updatedAt.localeCompare(a.updatedAt));
 
   return [
-    h('div', { class: 'step-head' }, h('div', { class: 'small muted' }, 'Find'), h('h1', null, 'Problem backlog')),
+    h('div', { class: 'step-head' }, h('div', { class: 'small muted' }, 'Find problems'), h('h1', null, 'Problem backlog')),
     h('p', { class: 'muted' }, 'Keep a running list of problems you notice, even small ones. Let them age, review them monthly, and evaluate the ones that keep coming back.'),
+    h('details', { class: 'card where', open: problems.length === 0 },
+      h('summary', null, h('h2', { class: 'inline' }, 'Tips on finding and capturing problems')),
+      h('div', { class: 'where-grid' },
+        h('div', { class: 'where-item' }, h('h3', null, 'Where to look'),
+          h('ul', null, WHERE_TO_LOOK.map(([a, b]) => h('li', null, h('strong', null, a), `: ${b}`)))),
+        h('div', { class: 'where-item' }, h('h3', null, 'How to capture them'),
+          h('ul', null, CAPTURE_TIPS.map(t => h('li', null, t))))),
+    ),
     h('section', { class: 'card' },
       h('h2', null, 'Capture a problem'),
       h('div', { class: 'capture' }, title, who, workaround, source, addBtn),
-      h('details', { class: 'help small' },
-        h('summary', null, 'Tips for capturing problems'),
-        h('ul', null, CAPTURE_TIPS.map(t => h('li', null, t)))),
-    ),
-    h('details', { class: 'card where', open: problems.length === 0 },
-      h('summary', null, h('h2', { class: 'inline' }, 'Where to look for problems')),
-      h('div', { class: 'where-grid' }, WHERE_TO_LOOK.map(([a, b]) => h('div', { class: 'where-item' }, h('h3', null, a), h('p', null, b)))),
     ),
     h('div', { class: 'row filter-row' },
       filters.map(([id, label]) => h('button', { class: `chip-btn${api.filter === id ? ' on' : ''}`, type: 'button', onclick: () => api.setFilter(id) }, label)),
@@ -165,6 +166,7 @@ function problemCard(p, api) {
         textInput(p, api, 'trying', 'What were they trying to do?'),
       ),
       textInput(p, api, 'workaround', 'What workaround do they use today? (spreadsheets, manual work, consultants)'),
+      textInput(p, api, 'existing', 'Does a solution already exist? Is this solved in some way, even badly?', true),
       h('div', { class: 'two-col' },
         h('div', { class: 'field' },
           h('label', { for: `${p.id}__source` }, 'Where it came from'),

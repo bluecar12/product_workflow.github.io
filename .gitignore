@@ -1,4 +1,4 @@
-# Product Workflow — keep personal data out of this PUBLIC repository.
+# Product Evaluation Tool — keep personal data out of this PUBLIC repository.
 # (Best practice: keep your data folder outside this repo entirely.)
 
 # Ideas and the spreadsheet the app saves when you choose a folder
@@ -7,6 +7,8 @@ problems/
 product-ideas*.xlsx
 
 # Backups
+product-evaluation-tool-backup-*.json
+product-eval-tool-backup-*.json
 product-workflow-backup-*.json
 
 # Older versions of this app saved data here
